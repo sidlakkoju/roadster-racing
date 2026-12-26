@@ -970,6 +970,8 @@ func _draw_results(race: RaceDirector) -> void:
 			var b := Rect2(Vector2(r.position.x + 16 + (bw + 12) * i, r.end.y - 16 - 50), Vector2(bw, 50))
 			var on := i == results_focus
 			draw_rect(b, TEXT if on else Color(1, 1, 1, 0.11))
+			if on:
+				draw_rect(b.grow(4), Graphite.AMBER, false, 4.0)
 			Graphite.text_c(self, b.get_center() + Vector2(0, 6), RESULTS[i][1], Graphite.title(750), 17, Graphite.INK if on else TEXT)
 		return
 	_caps(Vector2(x0, r.end.y - 18), "Pause › Modes to race again" if compact else "L race again   ·   esc free drive", 13, Color(1, 1, 1, 0.55))

@@ -27,6 +27,8 @@ var _model_rect := PREVIEW
 var _fade := 1.0
 var _custom := {}
 var _editing_custom := false
+## A controller is choosing, so a new page starts with something under its arrows.
+var _guided := false
 var _source: CarModel
 
 
@@ -182,6 +184,7 @@ func _input(event: InputEvent) -> void:
 
 ## Step to the nearest control in a direction, from a controller without a pointer.
 func navigate(action: String) -> void:
+	_guided = true
 	if action == "back":
 		close()
 		return
@@ -193,7 +196,7 @@ func navigate(action: String) -> void:
 	if not directions.has(action) or hits.is_empty():
 		return
 	if not hits.has(_hover):
-		_hover = "page/" + page if hits.has("page/" + page) else String(hits.keys()[0])
+		_start_focus()
 		return
 	var way: Vector2 = directions[action]
 	var from := (hits[_hover] as Rect2).get_center()
@@ -207,6 +210,15 @@ func navigate(action: String) -> void:
 		if cost < best:
 			best = cost
 			_hover = id
+
+
+## Show the arrows' place without waiting for the first press.
+func guide() -> void:
+	_guided = true
+
+
+func _start_focus() -> void:
+	_hover = "page/" + page if hits.has("page/" + page) else String(hits.keys()[0])
 
 
 func _notification(what: int) -> void:
@@ -239,6 +251,7 @@ func _press(index: int, p: Vector2, down: bool, canceled: bool) -> void:
 
 func _move(index: int, p: Vector2) -> void:
 	if index == 0:
+		_guided = false
 		_hover = _hit_at(p)
 	if _pointer != index or not _show_model():
 		return
@@ -315,13 +328,15 @@ func _button(r: Rect2, label: String, id: String, active := false, px := 18, fla
 		_panel(r, active)
 	if _hover == id or _pointer >= 0 and _pressed == id:
 		draw_rect(r, Color(1, 0.08, 0.04, 0.14))
-		draw_rect(r, RED, false, 1.2)
+		draw_rect(r, RED, false, 3.0 if _guided else 1.2)
 	_text(r.get_center().x, r.get_center().y + px * 0.34, label, px, RED if active or flat else MID, 0.5)
 
 
 func _draw() -> void:
 	if not visible or not is_instance_valid(car) or car.model() == null:
 		return
+	if _guided and not _docked and _hover == "" and not hits.is_empty():
+		_start_focus()
 	hits.clear()
 	draw_rect(Rect2(-position / scale, get_viewport_rect().size / scale), Color.BLACK)
 	_timing()

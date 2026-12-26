@@ -323,6 +323,7 @@ func _select(index: int, row_id: int) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event.is_pressed():
 		return
+	_keys_used = true
 	var key := event as InputEventKey
 	match key.physical_keycode:
 		KEY_UP, KEY_DOWN:
@@ -362,6 +363,7 @@ func _draw_options(r: Rect2, row_id: int, state: Dictionary) -> void:
 	if focus == row_id:
 		pill(r, Color(1, 1, 1, 0.09))
 		pill(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
+		ring(r.grow(-5))
 	if row_id == RAYS and drive.metal_rays_available():
 		title = drive.settings_panel._metal_label()
 	if row_id == RESOLUTION:
@@ -464,5 +466,7 @@ func _draw() -> void:
 	_readout(Vector2(766, 123), state)
 	draw_line(Vector2(36, 650), Vector2(1100, 650), a(Graphite.LEADER))
 	button(Rect2(40, 673, 152, 50), "BACK", hide, focus == BACK)
+	if focus == BACK:
+		ring(Rect2(40, 673, 152, 50))
 	caps_r(Vector2(1100, 702), "↑↓ select     ←→ change     esc back", DIM, 14)
 	end_layer()

@@ -23,10 +23,13 @@ var _hits: Array = []
 var _fade := 1.0
 var _xf := Transform2D.IDENTITY
 var _live := true
+var _ringed := ""
 var _phone_chip := Rect2()
 var _phone_rows: Array = []
 var _phone_list: Array[LocalPlayer] = []
 var _phone_rows_at := -1000
+## The arrow keys were used after the mouse, so the keyboard needs to see its place too.
+static var _keys_used := false
 
 
 func _init() -> void:
@@ -111,6 +114,44 @@ func over_hit(p: Vector2) -> bool:
 		if (h[0] as Rect2).has_point(p):
 			return true
 	return false
+
+
+## Whether to show what Enter or the phone's Select will press.
+func shows_focus() -> bool:
+	var d := DriveScene.current
+	return not touch_ui() and (_keys_used or (d != null and d.receiver != null and d.receiver.connected))
+
+
+## The frame around the focused control, easy to find from across the room. Draws where
+## the layer is.
+func ring(r: Rect2) -> void:
+	if not shows_focus():
+		return
+	draw_rect(r.grow(7), a(INK), false, 8.0)
+	draw_rect(r.grow(7), a(ACCENT), false, 4.0)
+
+
+## The ring around a control drawn with hit(), by its key. It slides from one to the next.
+## Call it after everything else. `group` starts it afresh where sliding makes no sense.
+func focus_ring(key: String, group := "") -> void:
+	if key == "" or not shows_focus():
+		_ringed = ""
+		return
+	for i in range(_hits.size() - 1, -1, -1):
+		if _hits[i][2] != key:
+			continue
+		var to: Rect2 = _hits[i][0]
+		var parts := {"ring_x": to.position.x, "ring_y": to.position.y, "ring_w": to.size.x, "ring_h": to.size.y}
+		if _ringed != "at " + group:
+			_ringed = "at " + group
+			for part: String in parts:
+				springs.snap(part, parts[part])
+		var at := {}
+		for part: String in parts:
+			at[part] = spring(part, parts[part], 34.0, 0.95)
+		end_layer()
+		ring(Rect2(at.ring_x, at.ring_y, at.ring_w, at.ring_h))
+		return
 
 
 func press(key: String) -> float:
@@ -222,7 +263,7 @@ func round_button(c: Vector2, radius: float, glyph: String, action: Callable, ke
 
 
 func stepper(r: Rect2, title: String, value: String, focused: bool, on_left: Callable, on_right: Callable, on_focus: Callable) -> void:
-	hit(r, on_focus)
+	hit(r, on_focus, "row:" + title)
 	var cy := r.get_center().y
 	caps(Vector2(r.position.x + 16, cy + 6), title, TEXT if focused else DIM, 16)
 	var right := Vector2(r.end.x - 16 - 20, cy)
@@ -427,10 +468,10 @@ func _phone_card() -> void:
 			y += 48.0
 	var action := Rect2(r.position.x + 24, r.end.y - 76, r.size.x - 48, 50)
 	if single:
-		warn_button(action, "Disconnect", _disconnect_phone.bind(_phone_list[0].index))
+		warn_button(action, "Disconnect", _disconnect_phone.bind(_phone_list[0].index), "disconnect:0")
 		action.position.y -= 62.0
 	if add:
-		button(action, "Add a player", _add_player)
+		button(action, "Add a player", _add_player, false, true, "add")
 	end_layer()
 
 
@@ -486,6 +527,11 @@ func _pick_step(i: int) -> void:
 func _open_settings() -> void:
 	var d: DriveScene = get("drive")
 	d.settings_panel.open()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		_keys_used = false
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -133,7 +133,7 @@ func _run() -> void:
 	if rendered:
 		m.set_screen("track")
 		await _wait(75)
-		ui.focus = ui.rows().find("draw")
+		ui.focus = "draw"
 		await _wait(30)
 		_click(ui, "draw")
 		await _wait(55)

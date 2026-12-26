@@ -48,7 +48,7 @@ func _press(action: String, times := 1) -> void:
 
 
 func _row() -> String:
-	return ui.rows()[ui.focus]
+	return ui.focus
 
 
 func _run() -> void:
@@ -80,18 +80,27 @@ func _car() -> void:
 	_check(menu.car_def().id == "gt3rs", "Right moves along the row of cars")
 	await _press("left")
 	await _press("up")
-	_check(_row() == "paint" and menu.car_def().id == "roadster", "Up goes to the paint above the cars")
+	_check(_row() == "gear", "Up goes to the top bar")
+	await _press("down", 2)
+	_check(_row() == "paint" and menu.car_def().id == "roadster", "Down goes to the paint below the cars")
 	await _press("right")
 	_check(menu.paint_index() == 1, "Right moves along the paints")
-	await _press("down")
-	_check(_row() == "car" and menu.paint_index() == 1, "Down goes back to the cars")
+	await _press("select")
+	_check(_row() == "next" and menu.screen == "car", "Select keeps the paint and goes to Track, without leaving")
+	await _press("left", 3)
+	_check(_row() == "lineup" and menu.car_def().id == "roadster" and menu.paint_index() == 1, "Left goes along the buttons and leaves the car alone")
+	await _press("right")
+	_check(_row() == "wheels", "with Rims beside Lineup")
+	await _press("up", 2)
+	_check(_row() == "car" and menu.paint_index() == 1, "Up goes back to the cars")
 
 	ui._toggle_lineup()
 	await _wait()
 	var paint := menu.paint_index()
 	await _press("down")
+	_check(_row() == "lineup", "Down from the line-up goes to Close")
 	await _press("up")
-	_check(menu.car_def().id == "roadster" and _row() == "car", "Up and Down do nothing in the line-up, a single row")
+	_check(menu.car_def().id == "roadster" and _row() == "car", "Up goes back to the cars")
 	await _press("right")
 	_check(menu.car_def().id == "gt3rs", "Right moves along the line-up")
 	await _press("left")
@@ -104,11 +113,21 @@ func _car() -> void:
 	await _wait()
 	await _press("down")
 	_check(menu.rim_index() == 1 and menu.caliper_index() == 0, "Down moves through the list of rims")
-	await _press("up")
+	await _press("up", 2)
+	_check(menu.rim_index() == 0 and _row() == "rims", "Up stops at the first rim")
 	await _press("right")
-	_check(menu.rim_index() == 0 and menu.caliper_index() == 1, "Right moves along the caliper colours")
-	ui._close_rims()
-	await _wait()
+	_check(menu.rim_index() == 0 and menu.caliper_index() == 0, "Right changes nothing in a vertical list")
+	await _press("down", menu.rim_options().size())
+	_check(_row() == "calipers" and menu.rim_index() == menu.rim_options().size() - 1, "Down from the last rim goes to the calipers")
+	await _press("right")
+	_check(menu.caliper_index() == 1, "Right moves along the caliper colours")
+	await _press("down")
+	await _press("right")
+	_check(_row() == "brakes", "the buttons are below, from left to right")
+	await _press("select")
+	_check(drive.showroom.brakes_visible(), "Select takes the wheel off")
+	await _press("back")
+	_check(not drive.showroom.rims_open and _row() == "wheels", "Back closes the wheels, on the button that opened them")
 
 
 func _track() -> void:
@@ -120,6 +139,7 @@ func _track() -> void:
 	await _press("right")
 	await _press("left")
 	_check(menu.track_id() == ids[0], "Left and Right don't move through the track list")
+	await _press("up")
 	for i in range(1, ids.size()):
 		await _press("down")
 		_check(menu.track_id() == ids[i] and _row() == "track", "Down picks the next track, %s" % ids[i])
@@ -131,9 +151,14 @@ func _track() -> void:
 	_check(menu.track_id() == ids[0], "Up goes back to the first")
 	_check(menu.mode() == "race", "and passing the playground, which has no races, keeps the mode")
 	await _press("up")
-	_check(_row() == "draw", "and round to Draw")
+	_check(_row() == "gear" and menu.track_id() == ids[0], "and to the top bar")
 	await _press("down")
-	_check(_row() == "track" and menu.track_id() == ids[0], "Down from Draw goes round to the first track")
+	await _press("right")
+	_check(_row() == "next" and menu.track_id() == ids[0], "Right goes across to Next")
+	await _press("left")
+	_check(_row() == "draw", "Left goes back to the list, at its foot")
+	await _press("up")
+	_check(_row() == "track" and menu.track_id() == ids[0], "Up from Draw lands on the chosen track and doesn't change it")
 
 
 func _mode() -> void:
@@ -145,20 +170,24 @@ func _mode() -> void:
 	var modes: Array = FrontEnd.MODE_NAMES.keys().filter(func(m: String) -> bool: return m in menu.modes())
 	_check(modes[0] == "race" and ui.mode_focus == "race", "the mode screen starts on the chosen mode")
 	await _press("right")
+	_check(_row() == "next", "Right goes across to Start")
+	await _press("left")
 	_check(menu.mode() == "race" and ui.mode_focus == "race", "Left and Right don't move through the modes")
 	var seen := []
-	for i in ui.stops().size():
+	for i in modes.size() + 5:
 		seen.append(ui.mode_focus if _row() == "mode" else _row())
 		await _press("down")
-	_check(seen == modes + ["ai_level", "opponents", "laps", "lighting"], "Down visits every row once, top to bottom: %s" % ", ".join(seen))
-	_check(menu.mode() == "race" and ui.mode_focus == "race", "comes round to the first and leaves the mode alone")
-	await _press("down", modes.size() + 1)
+	_check(seen == modes + ["ai_level", "opponents", "laps", "lighting", "next"], "Down visits every row once, top to bottom: %s" % ", ".join(seen))
+	_check(_row() == "next" and menu.mode() == "race", "stops at Start and leaves the mode alone")
+	await _press("up", 3)
 	await _press("right")
 	_check(_row() == "opponents" and int(menu.settings().opponents) == 4, "Right raises the value of a row")
 	await _press("left")
 	_check(int(menu.settings().opponents) == 3, "Left lowers it")
-	await _press("up", modes.size())
-	_check(ui.mode_focus == modes[1], "Up goes back into the modes")
+	await _press("select")
+	_check(_row() == "next" and menu.active, "Select on an option goes to Start and doesn't start yet")
+	await _press("up", 4 + modes.size() - 1)
+	_check(_row() == "mode" and ui.mode_focus == modes[1], "Up goes back into the modes")
 	await _press("select")
 	_check(menu.mode() == modes[1] and menu.active and menu.screen == "mode", "Select picks the mode and stays on the screen")
 	await _press("down", modes.size() - 1)
@@ -176,6 +205,7 @@ func _mode() -> void:
 func _dialogs() -> void:
 	ui.dialog = {"kind": "delete", "id": ""}
 	ui.dialog_focus = 0
+	await _wait()
 	await _press("down")
 	_check(ui.dialog_focus == 0, "Down does nothing on a dialog's row of buttons")
 	await _press("right")
@@ -222,9 +252,15 @@ func _tuning() -> void:
 		await _press("down")
 		if panel.category != order[-1]:
 			order.append(panel.category)
-	_check(seen.size() == total and order == range(sections) + [0], "Down goes through each section's rows, then into the next section")
+	_check(seen.size() == total and order == range(sections), "Down goes through each section's rows, then into the next section")
+	_check(panel.button_focus == "save", "and from the last setting round to the buttons at the top")
+	await _press("right")
+	_check(panel.button_focus == "close", "Right goes along them")
 	await _press("up")
-	_check(panel.category == sections - 1 and panel.selected == panel._rows().size() - 1, "Up goes back into the section above, from its last row")
+	_check(panel.button_focus == "" and panel.category == sections - 1 and panel.selected == panel._rows().size() - 1, "Up goes back to the last setting")
+	panel.set_category(1)
+	await _press("up")
+	_check(panel.category == 0 and panel.selected == panel._rows().size() - 1, "Up goes back into the section above, from its last row")
 	panel.select_field("tire_grip")
 	var row := panel.selected_row()
 	var before := drive.schema.value(row)

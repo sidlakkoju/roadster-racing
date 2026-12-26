@@ -97,7 +97,7 @@ func _go() -> void:
 	await _sequence("car_pick", 30, func() -> void: _key(KEY_RIGHT))
 	await _wait(20)
 	await _sequence("paint_pick", 24, func() -> void:
-		drive().menu_ui.focus = drive().menu_ui.rows().find("paint")
+		drive().menu_ui.focus = "paint"
 		_key(KEY_RIGHT))
 	await _wait(20)
 	await _sequence("light_switch", 30, func() -> void: drive().menu.set_value("lighting", 2))
@@ -110,7 +110,7 @@ func _go() -> void:
 	await _sequence("track_to_mode", 36, func() -> void: drive().menu.next())
 	await _wait(90)
 	await _sequence("stepper", 24, func() -> void:
-		drive().menu_ui.focus = drive().menu_ui.rows().find("opponents")
+		drive().menu_ui.focus = "opponents"
 		_key(KEY_RIGHT))
 	await _wait(20)
 	await _sequence("mode_pick", 24, func() -> void: _key(KEY_UP))

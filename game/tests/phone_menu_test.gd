@@ -90,7 +90,8 @@ func _initialize() -> void:
 	)
 	_queue(8, func() -> void:
 		_check(nav == "track", "a stale Select cannot skip the track step")
-		_nav("track", "up")
+		for i in TrackCatalog.count():
+			_nav("track", "down")
 		_nav("track", "select")
 	)
 	_queue(10, func() -> void:
@@ -259,13 +260,10 @@ func _dashboard() -> void:
 		var console := drive().roadster_console
 		if console == null:
 			return
-		# Headless runs don't draw, so there are no buttons to find.
-		console.hits = {"page/Home": Rect2(0, 500, 90, 60), "page/Vehicle": Rect2(100, 500, 90, 60), "close": Rect2(900, 0, 60, 60)}
-		console.navigate("right")
-		_check(console._hover == "page/Home", "the first press focuses the current page")
+		_check(console._hover == "page/Home", "with the current page focused")
 		console.navigate("right")
 		console.navigate("select")
-		_check(console.page == "Vehicle", "a direction and Select change the page")
+		_check(console.page == "Dynamics", "a direction and Select change the page")
 		_nav("display", "back")
 	)
 	_queue(8, func() -> void:

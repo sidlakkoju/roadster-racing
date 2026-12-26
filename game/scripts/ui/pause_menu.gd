@@ -104,6 +104,7 @@ func _gui_input(event: InputEvent) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed():
 		return
+	_keys_used = true
 	var key := event as InputEventKey
 	if pair_open:
 		if not key.physical_keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_UP, KEY_DOWN]:
@@ -158,6 +159,8 @@ func _draw() -> void:
 		if over and _pointed:
 			focus = i
 		var on := clampf(1.0 - absf(fy - rr.position.y) / pitch, 0.0, 1.0)
+		if i == focus and not pair_open:
+			ring(Rect2(Vector2(x, fy), rr.size).grow(-5))
 		var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
 		heading(Vector2(rr.position.x + 20, rr.get_center().y + 7), list[i][1], 18, col, rr.size.x - 68)
 		label_c(Vector2(rr.end.x - 26, rr.get_center().y + 7), "›", 22, col, 700)
