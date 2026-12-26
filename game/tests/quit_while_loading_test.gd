@@ -20,10 +20,10 @@ func _run() -> void:
 		drive.rebuild_for_track(TrackCatalog.id_at(2))
 		for frame in frames:
 			await process_frame
-		var building := drive._next_task >= 0 and not WorkerThreadPool.is_task_completed(drive._next_task)
+		var building := drive._next_job != null and not drive._next_job.done()
 		var began := Time.get_ticks_msec()
 		root.remove_child(drive)
-		var ok := building and drive._next == null and drive._next_task < 0
+		var ok := building and drive._next == null and drive._next_job == null
 		print("%s left a build after %d frames, in %d ms" % ["PASS" if ok else "FAIL", frames, Time.get_ticks_msec() - began])
 		failures += 0 if ok else 1
 		drive.free()

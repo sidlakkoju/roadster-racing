@@ -143,12 +143,17 @@ func prepare(pacer: BuildPacer = null) -> void:
 		push_error("the playground's tarmac could not be set")
 	if elevated:
 		crossings = native.crossings()
-	var requested := PackedStringArray()
+	var loading: LoadJob
 	# Parallel scene loads can exhaust the workers Metal needs to compile
 	# shaders. On iPhone, finish() loads each model as it places the scenery.
 	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") \
 			and DisplayServer.get_name() != "headless":
-		requested = _request_models()
+		var missing := _missing_models()
+		if not missing.is_empty():
+			loading = LoadJob.new(func() -> void:
+				for path in missing:
+					_models.append(load(path))
+			, "Load track models")
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
@@ -178,16 +183,15 @@ func prepare(pacer: BuildPacer = null) -> void:
 		frontier = Frontier.new()
 		add_child(frontier)
 		await frontier.build(bounds.grow(TERRAIN_MARGIN), pacer)
-	# Pair every request even if the player has since selected another track.
-	for path in requested:
-		_models.append(ResourceLoader.load_threaded_get(path))
+	if loading != null:
+		loading.finish()
 	prepared = true
 	_stage(0.8, "Placing barriers and buildings")
 
 
 ## In a worker build, overlap loading the large venue and crossing models
 ## with the road meshes. The usual catalogue still decides what gets placed.
-func _request_models() -> PackedStringArray:
+func _missing_models() -> PackedStringArray:
 	var names := []
 	if OS.get_environment("FURNITURE") != "0" and OS.get_environment("FURNITURE_HD") != "0":
 		var pad := native.paddock()
@@ -208,7 +212,7 @@ func _request_models() -> PackedStringArray:
 		for key in ["portal", "lining", "parapet", "deck"]:
 			if spec.has(key):
 				names.append(spec[key])
-	return FurnitureCatalog.request_models(names)
+	return FurnitureCatalog.missing_models(names)
 
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a

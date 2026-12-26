@@ -40,7 +40,7 @@ var playground: Playground
 var _next: DriveScene
 var _next_track: RaceTrack
 var _next_line: RacingLine
-var _next_task := -1
+var _next_job: LoadJob
 ## Main-thread work starts at phase 0 on web and iPhone, or phase 2 after
 ## a desktop worker finishes. Track, racing line, scenery, then done.
 var _pacer: BuildPacer
@@ -392,24 +392,24 @@ func prebuild() -> void:
 	var plan := RaceDirector.planning_tuning(chosen.load_tuning(), _wet_pavement(roundi(settings.lighting)))
 	var limits := CarLimits.new(plan)
 	var line: Array[RacingLine] = []
-	var track_task := WorkerThreadPool.add_task(func() -> void:
+	var track_job := LoadJob.new(func() -> void:
 		rt.prepare()
 		var solved := RacingLine.new(rt, limits)
 		solved.build()
 		line.append(solved)
-	, false, "Build launch track")
+	, "Build launch track")
 	# The garage grid and playground show the whole lineup.
-	var cars_task := WorkerThreadPool.add_task(func() -> void:
+	var cars_job := LoadJob.new(func() -> void:
 		for index in CarCatalog.LINEUP:
 			CarCatalog.get_car(index).model_scene()
 			CarCatalog.get_car(index).baked_geometry()
-	, false, "Load launch cars")
-	await _join_launch_task(cars_task)
+	, "Load launch cars")
+	await _join_launch_job(cars_job)
 	# Cook the pick meshes alongside the circuit so the first garage frame
 	# and the first switch to another car only have to attach the bodies.
 	var shapes := await CarPicker.prepare_shapes()
 	var picks := RaceTrack.cook_shapes(shapes) if not shapes.is_empty() else {}
-	await _join_launch_task(track_task)
+	await _join_launch_job(track_job)
 	prebuilt_line = line[0]
 	rt.prepare_terrain_space()
 	var pacer := BuildPacer.new()
@@ -420,11 +420,11 @@ func prebuild() -> void:
 		await pacer.frame()
 
 
-static func _join_launch_task(task: int) -> void:
+static func _join_launch_job(job: LoadJob) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	while not WorkerThreadPool.is_task_completed(task):
+	while not job.done():
 		await tree.process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
+	job.finish()
 
 
 ## Which catalogue track this scene was built with: "circuit", "user:<id>", or
@@ -554,14 +554,14 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 		_paced_phase = 0
 		_paced_build(rt, limits, _pacer)
 		return
-	_next_task = WorkerThreadPool.add_task(func() -> void:
+	_next_job = LoadJob.new(func() -> void:
 		rt.prepare()
 		var line := RacingLine.new(rt, limits)
 		_next_line = line
 		# Loads the line saved for this layout, or solves it and saves it for next time.
 		# The new scene refreshes it for its car (RaceDirector.build_line).
 		line.build()
-	, false, "Build track")
+	, "Build track")
 
 
 ## On web and iPhone, the next scene is built here on the main thread, a
@@ -641,11 +641,11 @@ func _poll_build() -> bool:
 		if _paced_phase < 3 or _car_waits():
 			return false
 		_pacer = null
-	elif _next_task < 0 or not WorkerThreadPool.is_task_completed(_next_task):
+	elif _next_job == null or not _next_job.done():
 		return false
 	else:
-		WorkerThreadPool.wait_for_task_completion(_next_task)
-		_next_task = -1
+		_next_job.finish()
+		_next_job = null
 		if _queued.is_empty() and not _unwanted:
 			_next_track.prepare_terrain_space()
 			# Keep the loading card live while the main thread places the scenery.
@@ -980,14 +980,9 @@ func _exit_tree() -> void:
 		_next_track.end_cook()
 		_cancel_paced()
 	# A build still running holds the scene it builds; let it finish before dropping both.
-	# Its loads ask the renderer about meshes and shaders, and wait for this thread to
-	# answer, so keep answering or quitting never ends.
-	if _next_task >= 0:
-		while not WorkerThreadPool.is_task_completed(_next_task):
-			RenderingServer.force_sync()
-			OS.delay_msec(1)
-		WorkerThreadPool.wait_for_task_completion(_next_task)
-		_next_task = -1
+	if _next_job != null:
+		_next_job.finish()
+		_next_job = null
 	if _next != null and not _next.is_inside_tree():
 		_next.free()
 		_next = null
