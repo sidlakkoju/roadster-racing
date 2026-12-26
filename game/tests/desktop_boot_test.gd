@@ -54,6 +54,7 @@ func _run() -> void:
 		var car := drive.showroom.car_at(CarCatalog.index_of(id))
 		_check(_picks_ready(car, prepared), "%s uses prepared or baked shapes with the exact mesh triangles" % id)
 	_check(changed.is_empty(), "Attaching pick bodies leaves the cooked shapes unchanged")
+	_check_replaced_shaders()
 	print("RESULT desktop boot test %s" % ("failed" if failures else "passed"))
 	quit(1 if failures else 0)
 
@@ -70,3 +71,20 @@ func _picks_ready(car: Car, prepared: Dictionary) -> bool:
 		if shape == null or shape != expected or shape.get_faces() != mesh.get_faces():
 			return false
 	return not bodies.is_empty()
+
+
+func _check_replaced_shaders() -> void:
+	var saved := "user://boot_test_saved"
+	var baked := "user://boot_test_baked"
+	for path in [saved + "/Scene/a/replaced.cache", saved + "/Scene/a/own.cache", saved + "/Other/b/own.cache", baked + "/Scene/a/replaced.cache"]:
+		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		FileAccess.open(path, FileAccess.WRITE).store_string("x")
+	var boot: Script = load("res://scripts/drive/boot_desktop.gd")
+	_check(boot.drop_replaced_shaders(saved, "user://boot_test_missing") == 0, "Without shipped shaders the saved ones stay")
+	_check(boot.drop_replaced_shaders(saved, baked) == 1 and not FileAccess.file_exists(saved + "/Scene/a/replaced.cache"), "A saved shader that the app now ships is dropped")
+	_check(FileAccess.file_exists(saved + "/Scene/a/own.cache") and FileAccess.file_exists(saved + "/Other/b/own.cache"), "Other saved shaders stay")
+	_check(FileAccess.file_exists(baked + "/Scene/a/replaced.cache"), "The shipped shaders are untouched")
+	for path in [saved + "/Scene/a/own.cache", saved + "/Other/b/own.cache", baked + "/Scene/a/replaced.cache"]:
+		DirAccess.remove_absolute(path)
+	for folder in [saved + "/Scene/a", saved + "/Scene", saved + "/Other/b", saved + "/Other", saved, baked + "/Scene/a", baked + "/Scene", baked]:
+		DirAccess.remove_absolute(folder)
