@@ -5,14 +5,29 @@ const LABELS := "res://baked_start/labels.scn"
 
 var _found := {}
 var _labels := {}
+var _built := false
 var _scripts: Array[Script] = []
+var _added: Array[GeometryInstance3D] = []
 
 
 func _initialize() -> void:
 	RenderingServer.render_loop_enabled = false
-	node_added.connect(_keep_dark)
+	node_added.connect(_on_added)
 	_keep_dark(root)
 	_bake.call_deferred()
+
+
+func _on_added(node: Node) -> void:
+	_keep_dark(node)
+	if _built:
+		return
+	var car := node.get_parent()
+	while car != null and not car is Car:
+		car = car.get_parent()
+	if car != null:
+		var looked := {}
+		for part: GeometryInstance3D in car.find_children("*", "GeometryInstance3D", true, false):
+			_look(part, looked)
 
 
 func _keep_dark(node: Node) -> void:
@@ -20,6 +35,9 @@ func _keep_dark(node: Node) -> void:
 		RenderingServer.viewport_set_active((node as Viewport).get_viewport_rid(), false)
 	elif node is ReflectionProbe:
 		(node as ReflectionProbe).hide()
+	elif node is GeometryInstance3D:
+		_look(node as GeometryInstance3D, {})
+		_added.append(node)
 
 
 func _bake() -> void:
@@ -32,6 +50,7 @@ func _bake() -> void:
 	root.add_child(drive)
 	current_scene = drive
 	await _settle(drive)
+	_built = true
 	print("bake_materials: reached the garage")
 	drive.race.settings.opponents = 11.0
 	var tiers := ["default"] if OS.get_environment("BAKE_TIERS") == "default" else ["max", "default"]
@@ -46,7 +65,7 @@ func _bake() -> void:
 			await _settle(drive)
 			drive._warm_up()
 			while drive.warmup != null:
-				await process_frame
+				await _frame()
 			_walk()
 			await _settle(drive)
 			print("bake_materials: %s, car %d, %d so far" % [tier, index, _found.size()])
@@ -75,13 +94,45 @@ func _bake() -> void:
 
 func _settle(drive: DriveScene) -> void:
 	for i in 30:
+		if i % 5 == 0:
+			var looked := {}
+			for node: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+				_look(node, looked)
 		for viewport: Viewport in root.find_children("*", "Viewport", true, false):
 			_keep_dark(viewport)
 		_keep_dark(root)
-		await process_frame
-		if i < 4:
+		await _frame()
+		if i == 0:
 			_walk()
 	_walk()
+
+
+func _frame() -> void:
+	await process_frame
+	var looked := {}
+	for node in _added:
+		if is_instance_valid(node):
+			_look(node, looked)
+	_added.clear()
+
+
+func _look(node: GeometryInstance3D, looked: Dictionary) -> void:
+	var held: Array[Material] = [node.material_override, node.material_overlay]
+	var mesh: Mesh = null
+	if node is MeshInstance3D:
+		mesh = (node as MeshInstance3D).mesh
+	elif node is MultiMeshInstance3D and (node as MultiMeshInstance3D).multimesh != null:
+		mesh = (node as MultiMeshInstance3D).multimesh.mesh
+	if mesh != null:
+		for i in mesh.get_surface_count():
+			held.append(mesh.surface_get_material(i))
+			if node is MeshInstance3D:
+				held.append((node as MeshInstance3D).get_surface_override_material(i))
+	for material in held:
+		while material != null and not looked.has(material):
+			looked[material] = true
+			_add(material)
+			material = material.next_pass
 
 
 func _walk() -> void:

@@ -126,7 +126,8 @@ def shrink_shaders(blobs, targets, unpack, pack, pool):
             raise ValueError("a recompressed shader doesn't decompress to the same bytes")
         return code
 
-    return pool.map(lambda i: baked_shaders.shrink(blobs[i], unpack, packed), targets)
+    twins = baked_shaders.compiled_stages([blobs[i] for i in targets], unpack)
+    return pool.map(lambda i: baked_shaders.shrink(blobs[i], unpack, packed, twins), targets)
 
 
 def rewrite(path, unpack, pack, limit=None, shaders=False):
