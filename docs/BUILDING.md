@@ -146,6 +146,8 @@ Build machines can't draw the game, so also play the packaged game once on a rea
 python3 tools/build_desktop.py --check-shaders "build/desktop/Roadster Racing.app"
 ```
 
+Godot reads the player's saved shaders before the ones in the pack, so shaders saved by an older version would hide them. The loading screen deletes each saved shader that the pack also has (`game/scripts/drive/boot_desktop.gd`).
+
 The Intel half of the app draws with Vulkan and ignores these shaders, so its first launch still compiles its own.
 
 ### Releases
