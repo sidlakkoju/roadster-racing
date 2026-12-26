@@ -142,7 +142,7 @@ New players join a free drive at once and a race at its next start. **Settings â
 
 ## Settings and HUD layout
 
-**Graphics (desktop):** **Auto** adjusts quality during races to hold 60 FPS. Pick a preset to keep it fixed. If Auto stays under 60 at Low, lower the resolution. For a sharper picture without a higher preset, set **3D resolution** to **Native** (on RTX cards, **Upscaling** to **Native TAA**).
+**Graphics (desktop):** **Auto** holds 60 FPS: it lowers quality during a race that keeps missing it, and raises quality in the garage after a race with room to spare. Pick a preset to keep it fixed. If Auto stays under 60 at Low, lower the resolution. For a sharper picture without a higher preset, set **3D resolution** to **Native** (on RTX cards, **Upscaling** to **Native TAA**).
 
 | Option | What you need |
 | --- | --- |

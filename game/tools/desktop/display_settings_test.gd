@@ -64,6 +64,24 @@ func _run() -> void:
 	panel._select(0, panel.PRESET)
 	await _frames()
 	_check(prefs.auto_quality and drive.view_3d().size == target, "Auto retains selected resolution")
+	# Auto wants a higher level in a race: it waits for the garage.
+	panel.hide()
+	drive.settings_panel.hide()
+	drive.time.resume()
+	drive.set_graphics(1)
+	drive.race.state = RaceDirector.State.RACING
+	panel._scripted = false
+	panel._raise = 2
+	await _frames()
+	_check(drive.menu.graphics_index() == 1, "a race keeps its quality when Auto wants more")
+	drive.menu.open()
+	await _frames()
+	_check(drive.menu.graphics_index() == 2 and panel._raise == -1, "the garage raises quality")
+	panel._auto.ceiling = 2
+	var rebuilt: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
+	_check(rebuilt.get("_auto").ceiling == 2, "a new scene keeps the levels Auto ruled out")
+	rebuilt.free()
+	panel._scripted = true
 	panel._select(0, panel.DISPLAY)
 	await _frames()
 	_check(drive.view_3d().size == root.size and root.size == prefs.window_size, "windowed mode releases fullscreen scale")

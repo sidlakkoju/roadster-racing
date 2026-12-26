@@ -11,6 +11,9 @@ const PANEL := Vector2(1136, 750)
 
 # Keep the user's choice across track changes without saving to disk.
 static var _show_counter := false
+# Keep the levels Auto has ruled out at this size, or every new track tries them again.
+static var _auto := preload("auto_quality.gd").new()
+static var _last_size := Vector2i.ZERO
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := PRESET
@@ -18,9 +21,13 @@ var _player := ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status")
 var _tiers := ["AUTO"]
 var _limits := [0, 60, 90, 120, 144, 165]
 var _limit_labels := []
-var _auto := preload("auto_quality.gd").new()
 var _last_frame := 0
-var _last_size := Vector2i.ZERO
+var _drawn := 0
+# The higher level Auto wants, or -1. Changing level freezes the picture for a moment,
+# which a race can do without, so it waits for the garage.
+var _raise := -1
+# rt/effect.gd, once Auto prepares a traced level.
+var _effect: Script
 var _initial_window_size := Vector2i.ZERO
 var _args := NativeDevice.launch_args()
 # Benchmarks and captures set up their own window, whatever the player saved.
@@ -54,6 +61,7 @@ func _ready() -> void:
 		var tier := Graphics.tier_name(index)
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 	get_window().size_changed.connect(_resize_scene)
+	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	_resize_scene.call_deferred()
 	if drive.carried_settings == null and not _scripted:
 		_restore_display.call_deferred()
@@ -119,6 +127,13 @@ func _resize_scene() -> void:
 func _reset_auto() -> void:
 	_auto.reset(Graphics.tier_count() - 1)
 	_last_frame = 0
+	_raise = -1
+
+
+# Auto times drawn frames. Script and physics work before _update varies from frame
+# to frame, so times taken there jitter by milliseconds at a steady 60 FPS.
+func _frame_drawn() -> void:
+	_drawn = Time.get_ticks_usec()
 
 
 func _update(_delta: float) -> void:
@@ -131,15 +146,42 @@ func _update(_delta: float) -> void:
 	if drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
+		if drive.menu.active and _raise >= 0 and _level_ready(_raise):
+			_set_level(_raise)
 		return
-	var now := Time.get_ticks_usec()
+	if _drawn == _last_frame:
+		return
 	var tier := drive.menu.graphics_index()
-	var next := _auto.observe((now - _last_frame) * 0.000001, tier) if _last_frame else tier
-	_last_frame = now
-	if next != tier:
-		if drive.metal_rays_available():
-			drive.set_metal_rays(next >= Graphics.TIERS.find("max"))
-		drive.set_graphics(next)
+	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier) if _last_frame else tier
+	_last_frame = _drawn
+	if next > tier:
+		_raise = next
+	elif next < tier:
+		_set_level(next)
+	elif _auto.score > 0:
+		_raise = -1
+
+
+# Compile a traced level's passes on another thread before switching to it.
+func _level_ready(level: int) -> bool:
+	var name := Graphics.tier_name(level)
+	if name not in Graphics.TRACED_TIERS:
+		return true
+	if _effect == null:
+		_effect = load("res://tools/desktop/rt/effect.gd")
+	return _effect.prepare(name == "path")
+
+
+func _exit_tree() -> void:
+	if _effect != null:
+		_effect.forget()
+
+
+func _set_level(level: int) -> void:
+	_raise = -1
+	if drive.metal_rays_available():
+		drive.set_metal_rays(level >= Graphics.TIERS.find("max"))
+	drive.set_graphics(level)
 
 
 func open() -> void:
