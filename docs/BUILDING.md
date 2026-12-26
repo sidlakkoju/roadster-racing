@@ -85,6 +85,7 @@ The first build takes several minutes, later ones about a minute. Free signing e
 **Good to know:**
 
 - The export briefly opens a Godot window. It compiles the Metal shaders into the app, which doesn't work headless.
+- Install `zstd` or use Python 3.14+ to shrink the game pack before Xcode signs a Release build. Without either, the export warns and keeps Godot's original pack. Debug and Simulator builds skip this step.
 - The 3D world renders at 2/3 of the screen size and MetalFX scales it up. `GFX_OUTPUT` changes that. The HUD stays at full resolution.
 - Without the [high-resolution sky and ground](AGENT_NOTES.md#assets), the app uses small versions. If the GPU can't read the HD sky's format, the app decodes it at half size on a worker thread.
 - The device export turns on Metal's own hazard tracking, so the ray tracing pass can safely share a texture with Godot.

@@ -85,6 +85,20 @@ if [[ $preset == iOS ]]; then
     exit 1
   fi
   cat "$root/tools/ios/metal_sync.cpp" >> "$startup"
+  if [[ $mode == release ]]; then
+    # Recompress before Xcode signs the app. The garage has to decompress
+    # the first block just to read a model's dependencies, so cap it at 64 KiB.
+    pack="$out/PhoneRacerGame.pck"
+    if [[ ! -s "$pack" ]]; then
+      echo "Missing or empty iOS game pack: $pack" >&2
+      exit 1
+    fi
+    if command -v zstd >/dev/null || python3 -c 'from compression import zstd' 2>/dev/null; then
+      python3 "$root/tools/web/reblock_pack.py" --block-size 65536 "$pack"
+    else
+      echo "warning: keeping the original iOS game pack. Install zstd or use Python 3.14+ for a smaller app." >&2
+    fi
+  fi
 fi
 # Godot writes its iOS 15 default into both generated plists, even
 # though the app and the two native slices target iOS 17.
