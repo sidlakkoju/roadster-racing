@@ -99,6 +99,10 @@ if [[ $team != P3X24UJSH2 || $bundle != "com.phoneracer.$target.p3x24ujsh2" ]]; 
 fi
 app=$(plutil -extract ApplicationProperties.ApplicationPath raw "$info")
 codesign --verify --deep --strict "$archive/Products/$app"
+if [[ $target == game ]] && ! "$root/tools/ios/check_shaders.py" "$archive/Products/$app/PhoneRacerGame.pck"; then
+  echo "error: Metal shaders were not fully baked, so this archive can't ship. Remove it before rebuilding, or it will be reused: $archive" >&2
+  exit 1
+fi
 echo "Verified $bundle at $archive"
 if [[ ${3:-} != --upload ]]; then
   exit 0
