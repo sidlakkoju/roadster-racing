@@ -76,6 +76,20 @@ class BakedShaders(unittest.TestCase):
         with self.assertRaises(ValueError):
             baked_shaders.shrink(cache(container("Sky:0", [(3, 6, b"-srcLIBRA")])), unpack, pack)
 
+    def test_twins(self):
+        def unpack(code):
+            return code[1:]
+
+        def pack(code):
+            return b"+" + code
+
+        caches = [cache(container("Sky:0", [(3, 0, b"-src")])), cache(container("Sky:1", [(3, 5, b"-srcLIBRA")]))]
+        twins = baked_shaders.compiled_stages(caches, unpack)
+        self.assertEqual(list(twins.values()), [b"LIBRA"])
+        fixed = next(baked_shaders.variants(baked_shaders.shrink(caches[0], unpack, pack, twins)))
+        self.assertEqual(baked_shaders.container(fixed), ("Sky:0", [(0, 0, 5)]))
+        self.assertIn(b"+LIBRA", fixed)
+
     def test_unknown_format(self):
         with self.assertRaises(ValueError):
             baked_shaders.container(struct.pack("<30I", *range(30)))

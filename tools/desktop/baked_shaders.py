@@ -60,7 +60,37 @@ def variants(data):
         at += size
 
 
-def shrink_container(data, unpack, pack):
+def compiled_stages(caches, unpack):
+    """The library of each stage that also appears without one, by hash. Two exporter threads
+    that compile the same stage at once can share a temporary file, and one gets nothing."""
+    empty, found = set(), {}
+    for wanted in (False, True):
+        for cache in caches:
+            for data in filter(None, variants(cache)):
+                for _, source, library, code, flags, tail in walk(data):
+                    if not wanted and not library:
+                        empty.add(tail[4:44])
+                    elif wanted and library and tail[4:44] in empty and tail[4:44] not in found:
+                        found[tail[4:44]] = (unpack(code) if flags else code)[source:]
+    return found
+
+
+def walk(data):
+    """(stage, source bytes, library bytes, stored code, compression, reflection) of each stage."""
+    name, stages = container(data)
+    head = struct.unpack_from("<30I", data)
+    at = 120 + pad(head[20])
+    for _ in range(head[16] if stages else 0):
+        at += 4 + 88 * struct.unpack_from("<I", data, at)[0]
+    at += 16 * head[8] + 4 * head[19]
+    for stage, source, library in stages:
+        packed, flags = struct.unpack_from("<2I", data, at + 4)
+        tail = at + 16 + pad(packed)
+        yield stage, source, library, data[at + 16:at + 16 + packed], flags, data[tail:tail + 52]
+        at = tail + 52
+
+
+def shrink_container(data, unpack, pack, twins={}):
     """The same container without the source of its compiled stages, which Godot doesn't read."""
     name, stages = container(data)
     if not stages:
@@ -71,29 +101,26 @@ def shrink_container(data, unpack, pack):
         at += 4 + 88 * struct.unpack_from("<I", data, at)[0]
     at += 16 * head[8] + 4 * head[19]
     out = bytearray(data[:at])
-    for _, source, library in stages:
-        stage, packed, flags, size = struct.unpack_from("<4I", data, at)
-        code = data[at + 16:at + 16 + packed]
-        tail = bytearray(data[at + 16 + pad(packed):at + 68 + pad(packed)])
-        at += 68 + pad(packed)
-        if library:
-            if flags:
-                code = unpack(code)
-            if len(code) != source + library:
-                raise ValueError(f"unexpected stage size in {name}")
-            size, flags = library, ZSTD
-            code = pack(code[source:])
-            struct.pack_into("<I", tail, 44, 0)
+    for stage, source, library, code, flags, tail in walk(data):
+        size = source + library
+        plain = unpack(code) if flags else code
+        if len(plain) != size:
+            raise ValueError(f"unexpected stage size in {name}")
+        twin = twins.get(tail[4:44])
+        if library or twin:
+            plain = plain[source:] if library else twin
+            code, flags, size = pack(plain), ZSTD, len(plain)
+            tail = tail[:44] + struct.pack("<2I", 0, size)
         out += struct.pack("<4I", stage, len(code), flags, size) + code + b"\0" * (pad(len(code)) - len(code)) + tail
     return bytes(out)
 
 
-def shrink(data, unpack, pack):
+def shrink(data, unpack, pack, twins={}):
     """A cache file with every container shrunk."""
     out = bytearray(data[:12])
     for variant in variants(data):
         if variant:
-            variant = shrink_container(variant, unpack, pack)
+            variant = shrink_container(variant, unpack, pack, twins)
         out += struct.pack("<I", len(variant)) + variant
     return bytes(out)
 
