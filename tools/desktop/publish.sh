@@ -12,6 +12,35 @@ digest() {
   jq -er --arg name "$1" '.[] | select(.name == $name) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")' <<<"$assets"
 }
 
+published() {
+  local text
+  if [[ ${1:-} == --mac* ]]; then
+    text=$(gh api "$repo/releases/tags/desktop" --jq '.assets') || exit 1
+    text=$(jq -er --arg name "$mac" '.[] | select(.name == $name) | (.label // "")' <<<"$text") || exit 1
+    [[ ! $text =~ ^Notarized\ ([a-f0-9]{40})$ ]] || echo "${BASH_REMATCH[1]}"
+  else
+    text=$(gh api "$repo/releases/tags/desktop" --jq .body) || exit 1
+    [[ $text =~ Linux\ and\ Windows\ built\ from\ ([a-f0-9]{40}) ]] ||
+      { echo "The release notes don't name the published commit." >&2; exit 1; }
+    echo "${BASH_REMATCH[1]}"
+  fi
+}
+# Succeeds if a newer build is published. Exits if this one can't follow what is.
+superseded() {
+  local from
+  from=$(published "$@") || exit 1
+  [[ -n $from ]] || return 1
+  case "$(gh api "$repo/compare/$from...$GITHUB_SHA" --jq .status)" in
+    behind) return 0 ;;
+    identical | ahead) return 1 ;;
+    *) echo "Can't tell that this commit follows the published $from." >&2; exit 1 ;;
+  esac
+}
+if [[ ${1:-} == --mac-current ]]; then
+  if superseded "$@"; then echo false; else echo true; fi
+  exit 0
+fi
+
 # The cross-platform job must never promote the ad-hoc Mac export.
 if [[ ${1:-} == --mac-only ]]; then
   cd "$2"
@@ -32,6 +61,7 @@ if [[ ${1:-} == --mac-only ]]; then
   shasum -a 256 "$mac" >> SHA256SUMS
   files=("$mac" SHA256SUMS)
   mac_status="Notarized $GITHUB_SHA"
+  built=$(published)
 else
   cd dist
   for file in "${others[@]}"; do unzip -tq "$file"; done
@@ -43,27 +73,10 @@ else
   if [[ ! $mac_status =~ ^Notarized\ [a-f0-9]{40}$ ]]; then
     mac_status="Previous build, notarization unverified"
   fi
+  built=$GITHUB_SHA
 fi
-notes="Linux and Windows built from $GITHUB_SHA. macOS universal: $mac_status. Unzip the entire archive before launching."
+notes="Linux and Windows built from $built. macOS universal: $mac_status. Unzip the entire archive before launching."
 
-# Builds may finish out of order. Serialize publication and never go back from the
-# commit the release notes name. Later merges that ship nothing don't matter.
-# Succeeds if a newer build is published. Exits if this one can't follow what is.
-superseded() {
-  local body published
-  body=$(gh api "$repo/releases/tags/desktop" --jq .body) || exit 1
-  [[ $body =~ Linux\ and\ Windows\ built\ from\ ([a-f0-9]{40}) ]] ||
-    { echo "The release notes don't name the published commit." >&2; exit 1; }
-  published=${BASH_REMATCH[1]}
-  case "$(gh api "$repo/compare/$published...$GITHUB_SHA" --jq .status)" in
-    behind) return 0 ;;
-    identical) return 1 ;;
-    ahead)
-      [[ ${1:-} != --mac-only ]] || { echo "Wait for this commit's desktop release." >&2; exit 1; }
-      return 1 ;;
-    *) echo "Can't tell that this commit follows the published $published." >&2; exit 1 ;;
-  esac
-}
 if superseded "$@"; then
   echo "A newer build is already published. Skipping this one."
   exit 0

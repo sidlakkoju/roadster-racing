@@ -62,13 +62,16 @@ func _enter(drive: Node) -> void:
 
 
 static func drop_replaced_shaders(saved: String, baked: String) -> int:
-	if not DirAccess.dir_exists_absolute(baked):
+	if not DirAccess.dir_exists_absolute(baked) or not DirAccess.dir_exists_absolute(saved):
+		return 0
+	var folder := DirAccess.open(saved)
+	if folder == null or folder.is_link(ProjectSettings.globalize_path(saved)):
 		return 0
 	var dropped := 0
-	for file in DirAccess.get_files_at(saved):
-		if FileAccess.file_exists(baked.path_join(file)):
-			if DirAccess.remove_absolute(saved.path_join(file)) == OK:
-				dropped += 1
-	for folder in DirAccess.get_directories_at(saved):
-		dropped += drop_replaced_shaders(saved.path_join(folder), baked.path_join(folder))
+	for file in folder.get_files():
+		if not folder.is_link(file) and FileAccess.file_exists(baked.path_join(file)) and folder.remove(file) == OK:
+			dropped += 1
+	for child in folder.get_directories():
+		if not folder.is_link(child):
+			dropped += drop_replaced_shaders(saved.path_join(child), baked.path_join(child))
 	return dropped

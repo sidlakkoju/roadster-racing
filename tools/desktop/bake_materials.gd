@@ -5,6 +5,7 @@ const LABELS := "res://baked_start/labels.scn"
 
 var _found := {}
 var _labels := {}
+var _inputs := {}
 var _built := false
 var _scripts: Array[Script] = []
 var _added: Array[GeometryInstance3D] = []
@@ -88,6 +89,11 @@ func _bake() -> void:
 		quit(1)
 		return
 	holder.free()
+	for key: String in _labels:
+		_inputs[key] = true
+	var inputs := PackedStringArray(_inputs.keys())
+	inputs.sort()
+	FileAccess.open("user://shader_inputs.txt", FileAccess.WRITE).store_string("\n".join(inputs))
 	print("bake_materials: saved %d materials and %d labels" % [list.size(), _labels.size()])
 	quit()
 
@@ -192,6 +198,7 @@ func _add_shader(shader: Shader) -> void:
 		var material := ShaderMaterial.new()
 		material.shader = shader
 		_found[shader.get_rid()] = material
+		_inputs[shader.code] = true
 
 
 func _add(material: Material) -> void:
@@ -216,3 +223,17 @@ func _add(material: Material) -> void:
 	for meta in copy.get_meta_list():
 		copy.remove_meta(meta)
 	_found[key] = copy
+	_inputs[_shader_inputs(copy)] = true
+
+
+func _shader_inputs(material: Material) -> String:
+	var inputs := material.get_class()
+	for p: Dictionary in material.get_property_list():
+		if p["name"].begins_with("resource_"):
+			continue
+		if p["type"] in [TYPE_BOOL, TYPE_INT]:
+			inputs += "|%s=%s" % [p["name"], material.get(p["name"])]
+		elif not material is BaseMaterial3D:
+			var value: Variant = material.get(p["name"])
+			inputs += "|%s=%s" % [p["name"], value != null if p["type"] == TYPE_OBJECT else value]
+	return inputs
