@@ -392,18 +392,19 @@ func prebuild() -> void:
 	var plan := RaceDirector.planning_tuning(chosen.load_tuning(), _wet_pavement(roundi(settings.lighting)))
 	var limits := CarLimits.new(plan)
 	var line: Array[RacingLine] = []
+	# The garage grid and playground show the whole lineup. Start this job first: the track job
+	# starts one for its models only if it counts no other beside it (LoadJob.has_room).
+	var cars_job := LoadJob.new(func() -> void:
+		for index in CarCatalog.LINEUP:
+			CarCatalog.get_car(index).model_scene()
+			CarCatalog.get_car(index).baked_geometry()
+	, "Load launch cars")
 	var track_job := LoadJob.new(func() -> void:
 		rt.prepare()
 		var solved := RacingLine.new(rt, limits)
 		solved.build()
 		line.append(solved)
 	, "Build launch track")
-	# The garage grid and playground show the whole lineup.
-	var cars_job := LoadJob.new(func() -> void:
-		for index in CarCatalog.LINEUP:
-			CarCatalog.get_car(index).model_scene()
-			CarCatalog.get_car(index).baked_geometry()
-	, "Load launch cars")
 	await _join_launch_job(cars_job)
 	# Cook the pick meshes alongside the circuit so the first garage frame
 	# and the first switch to another car only have to attach the bodies.

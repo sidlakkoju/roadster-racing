@@ -17,6 +17,27 @@ func _check(ok: bool, message: String) -> void:
 		failures += 1
 
 
+## Builds a drawn track in the pool, as a launch does while its cars load, or as a track
+## change does with nothing beside it.
+func _check_drawn_track(cars_loading: bool) -> void:
+	RaceTrack.load_ahead = true
+	RaceTrack.sketch_stroke = preload("res://tests/user_tracks_test.gd").figure_eight()
+	var track := RaceTrack.new()
+	LoadJob.most_running = 0
+	# Only counted, because a real job could take the last worker of the machine under test.
+	if cars_loading:
+		LoadJob._count(1)
+	var building := LoadJob.new(track.prepare, "Test track")
+	while not building.done():
+		await process_frame
+	building.finish()
+	if cars_loading:
+		LoadJob._count(-1)
+	_check(track._models.size() > 0, "A drawn track loads %d models ahead" % track._models.size())
+	_check(LoadJob.most_running == 2, "%s, two loading jobs run at a time, here %d" % ["While the cars load" if cars_loading else "In a track change", LoadJob.most_running])
+	track.free()
+
+
 func _run() -> void:
 	for processors in [1, 2, 3, 4]:
 		_check(LoadJob.is_small(-1, processors), "%d processors make a small pool" % processors)
@@ -60,6 +81,9 @@ func _run() -> void:
 		, "Test build")
 		building.finish()
 		_check(not models.is_empty() and models[0] is PackedScene, "Pool of %d: a build waits for its models" % size)
+	ProjectSettings.set_setting(setting, 8)
+	await _check_drawn_track(true)
+	await _check_drawn_track(false)
 	ProjectSettings.set_setting(setting, was)
 	print("RESULT load job test %s" % ("failed" if failures else "passed"))
 	quit(1 if failures else 0)

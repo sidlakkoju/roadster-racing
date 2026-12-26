@@ -90,6 +90,10 @@ var defer_terrain_collision := false
 var finished := false
 ## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
 var _models: Array[Resource] = []
+## Whether to load those scenes ahead. Headless runs don't draw them; a test sets this.
+static var load_ahead := DisplayServer.get_name() != "headless"
+var _missing := PackedStringArray()
+var _loading: LoadJob
 ## The worker cooking the terrain's collision (see prepare_terrain_space), empty when none.
 var _cook := {}
 
@@ -143,17 +147,11 @@ func prepare(pacer: BuildPacer = null) -> void:
 		push_error("the playground's tarmac could not be set")
 	if elevated:
 		crossings = native.crossings()
-	var loading: LoadJob
 	# Parallel scene loads can exhaust the workers Metal needs to compile
 	# shaders. On iPhone, finish() loads each model as it places the scenery.
-	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") \
-			and DisplayServer.get_name() != "headless":
-		var missing := _missing_models()
-		if not missing.is_empty():
-			loading = LoadJob.new(func() -> void:
-				for path in missing:
-					_models.append(load(path))
-			, "Load track models")
+	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") and load_ahead:
+		_missing = _missing_models()
+	_start_models()
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
@@ -175,7 +173,9 @@ func prepare(pacer: BuildPacer = null) -> void:
 		lay_by = RefillPad.lay_by(self)
 	if elevated:
 		await _build_terrain(pacer)
+	_start_models()
 	await surfaces.build(pacer)
+	_start_models()
 	if with_frontier and elevated:
 		_stage(0.75, "Raising mountains and filling the sea")
 		if pacer != null:
@@ -183,10 +183,25 @@ func prepare(pacer: BuildPacer = null) -> void:
 		frontier = Frontier.new()
 		add_child(frontier)
 		await frontier.build(bounds.grow(TERRAIN_MARGIN), pacer)
-	if loading != null:
-		loading.finish()
+	if _loading != null:
+		_loading.finish()
+		_loading = null
+	else:
+		_load_models()
 	prepared = true
 	_stage(0.8, "Placing barriers and buildings")
+
+
+## Loads the missing models beside the track build. A launch loads its cars at first, so
+## this asks again after each step, and prepare() loads them itself if there was never room.
+func _start_models() -> void:
+	if _loading == null and not _missing.is_empty() and LoadJob.has_room():
+		_loading = LoadJob.new(_load_models, "Load track models")
+
+
+func _load_models() -> void:
+	for path in _missing:
+		_models.append(load(path))
 
 
 ## In a worker build, overlap loading the large venue and crossing models

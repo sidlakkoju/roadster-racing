@@ -5,22 +5,46 @@ extends RefCounted
 ## It runs in Godot's worker pool, which has one thread for each processor thread. A load
 ## keeps its worker while it waits for a shader to compile, and compiling needs a free
 ## worker too. Once loads hold every worker, the game freezes for good
-## (godotengine/godot#125989). So load one resource after another in a few jobs like this,
-## instead of requesting many at once. A pool of four or fewer can't spare even those: there
-## each job gets a thread of its own, and nothing else may load resources in the pool.
+## (godotengine/godot#125989). So load one resource after another in jobs like this, instead
+## of requesting many at once. A job in the pool can hold two workers, its own and the one
+## running its current load(), so at most two jobs may run there: that leaves a pool of five
+## one worker for shaders. Ask has_room() before starting a job beside others. A pool of
+## four or fewer can't spare even that: there each job gets a thread of its own, and nothing
+## else may load resources in the pool.
 
 const SMALL_POOL := 4
+const MOST_IN_POOL := 2
+
+## The most jobs that ever ran at one time, for load_job_test.
+static var most_running := 0
+static var _running := 0
+static var _counting := Mutex.new()
 
 var _task := -1
 var _thread: Thread
 
 
 func _init(work: Callable, name: String) -> void:
+	_count(1)
+	var counted := func() -> void:
+		work.call()
+		_count(-1)
 	if small_pool():
 		_thread = Thread.new()
-		_thread.start(work)
+		_thread.start(counted)
 	else:
-		_task = WorkerThreadPool.add_task(work, false, name)
+		_task = WorkerThreadPool.add_task(counted, false, name)
+
+
+static func _count(change: int) -> void:
+	_counting.lock()
+	_running += change
+	most_running = maxi(most_running, _running)
+	_counting.unlock()
+
+
+static func has_room() -> bool:
+	return small_pool() or _running < MOST_IN_POOL
 
 
 static func small_pool() -> bool:
