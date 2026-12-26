@@ -10,7 +10,16 @@
 <meta name="apple-mobile-web-app-title" content="Roadster Racing">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="description" content="Play Roadster Racing, a browser racing simulator with keyboard, touch and tilt controls. Pair Roadster Racing Controller to steer with your iPhone.">
-<title>$GODOT_PROJECT_NAME</title>
+<title>Play Roadster Racing</title>
+<script>
+// The engine renames the page after the project when it starts. Keep the name above:
+// the project page (/roadster-racing/) is the one called just "Roadster Racing".
+(function () {
+	const name = document.title;
+	new MutationObserver(function () { if (document.title !== name) document.title = name; })
+		.observe(document.querySelector('title'), { childList: true });
+}());
+</script>
 <style>
 @font-face { font-family: "Roadster Display"; src: url("fonts/RoadsterDisplay.ttf"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "Inter Tight"; src: url("fonts/InterTight.ttf"); font-weight: 100 900; font-display: swap; }
