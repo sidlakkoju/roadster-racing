@@ -12,7 +12,6 @@ import subprocess
 import sys
 
 import import_cache
-from desktop import jpeg_textures
 from web.split_pck import Pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,8 +136,6 @@ def recompress():
     if MAC:
         # The app's signature covers the pack. Nested code keeps its own.
         run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", PLAYER)
-    else:
-        jpeg_textures.repack(pack, GAME, PLAYER)
 
 
 def smoke_test():

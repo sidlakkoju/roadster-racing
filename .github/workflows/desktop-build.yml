@@ -232,7 +232,6 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tools/web/test_reblock_pack.py
-          python tools/desktop/test_jpeg_textures.py
           python tools/desktop/test_publish.py
           python tools/desktop/test_sign_ci.py
           python tools/test_import_cache.py
