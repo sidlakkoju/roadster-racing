@@ -138,25 +138,29 @@ def windowed(step, *args):
     return log.read_text(encoding="utf-8")
 
 
-def check_garage_shaders():
-    """Launch the packaged game with no shader cache. Godot saves every shader it has to
-    compile, so an empty cache in the garage means the pack had them all."""
-    home = BUILD / "garage-home"
+def check_session_shaders(player):
+    """Play the packaged game with no shader cache. Godot saves every shader it has to
+    compile, so an empty cache afterwards means the pack had them all."""
+    home = BUILD / "shader-session"
     shutil.rmtree(home, ignore_errors=True)
-    home.mkdir()
-    log = BUILD / "desktop-garage.log"
+    home.mkdir(parents=True)
+    log = BUILD / "desktop-session.log"
     log.unlink(missing_ok=True)
     env = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), "PHONE_RACER_LINKS": "0",
-           "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", "PHONE_RACER_BENCH": str(ROOT / "tools/desktop/garage_ready.gd")}
-    run(PLAYER / "Contents/MacOS" / NAME, "--audio-driver", "Dummy", "--log-file", log, cwd=OUT, env=env, timeout=1200)
-    if "garage_ready" not in log.read_text(encoding="utf-8"):
-        sys.exit(f"The packaged game didn't reach the garage:\n{log.read_text(encoding='utf-8')}")
+           "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", "PHONE_RACER_BENCH": str(ROOT / "tools/desktop/shader_session.gd")}
+    env.setdefault("CHECK_TIERS", "default,max")
+    run(player / "Contents/MacOS" / NAME, "--audio-driver", "Dummy", "--log-file", log, cwd=home, env=env, timeout=2400)
+    output = log.read_text(encoding="utf-8")
+    print(output, flush=True)
+    if "shader_session: finished" not in output or "SCRIPT ERROR" in output:
+        sys.exit("The packaged game didn't finish the shader check")
     caches = list(home.rglob("shader_cache"))
     if not caches:
         sys.exit("The packaged game left no shader cache folder to check")
     missing = sorted(str(file.relative_to(folder)) for folder in caches for file in folder.rglob("*.metal.cache"))
     if missing:
-        sys.exit(f"{len(missing)} shaders the garage needs aren't in the pack:\n" + "\n".join(missing))
+        sys.exit(f"{len(missing)} shaders the game needs aren't in the pack:\n" + "\n".join(missing))
+    print("The pack has every shader the session used")
 
 
 def export():
@@ -262,6 +266,9 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--library"]:
         library(sys.argv[2])
         sys.exit()
+    if sys.argv[1:2] == ["--check-shaders"]:
+        check_session_shaders(Path(sys.argv[2]).resolve())
+        sys.exit()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -272,4 +279,4 @@ if __name__ == "__main__":
     smoke_test()
     package()
     if can_bake_shaders():
-        check_garage_shaders()
+        check_session_shaders(PLAYER)
