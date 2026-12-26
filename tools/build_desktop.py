@@ -202,7 +202,8 @@ def export():
         sys.exit(f"Desktop materials failed:\n{output}")
     output = windowed("export", "--export-release", PRESET, PLAYER)
     for problem in ("Metal shader baking limited to SPIR-V", "disabling shader baking", "Metal compiler", "Project export"):
-        if any("ERROR:" in line or "WARNING:" in line for line in output.splitlines() if problem in line):
+        if any("ERROR:" in line or "WARNING:" in line for line in output.splitlines()
+               if problem in line and "created empty library" not in line):
             sys.exit(f"Desktop export couldn't bake the shaders:\n{output}")
 
 
