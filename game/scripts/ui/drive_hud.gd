@@ -124,9 +124,9 @@ func results_ready() -> bool:
 
 func navigate_results(action: String) -> void:
 	match action:
-		"left", "up":
+		"left":
 			results_focus = posmod(results_focus - 1, RESULTS.size())
-		"right", "down":
+		"right":
 			results_focus = posmod(results_focus + 1, RESULTS.size())
 		"select", "back":
 			# A thumb coming off the throttle must not dismiss the results.

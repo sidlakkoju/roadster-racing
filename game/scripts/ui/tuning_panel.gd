@@ -112,6 +112,15 @@ func _select(pos: int) -> void:
 	_garage.room.inspection.focus(self)
 
 
+## Up and Down go through the open section, then on into the next one down the list.
+func _walk(dir: int) -> void:
+	var to := selected + dir
+	if to < 0 or to >= _rows().size():
+		category = posmod(category + dir, _categories().size())
+		to = 0 if dir > 0 else _rows().size() - 1
+	_select(to)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed():
 		return
@@ -124,12 +133,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				confirming = false
 		get_viewport().set_input_as_handled()
 		return
-	var count := _rows().size()
 	match key.physical_keycode:
 		KEY_UP:
-			_select(wrapi(selected - 1, 0, count))
+			_walk(-1)
 		KEY_DOWN:
-			_select(wrapi(selected + 1, 0, count))
+			_walk(1)
 		KEY_LEFT, KEY_RIGHT:
 			var row := selected_row()
 			if not _fixed_shift(row):

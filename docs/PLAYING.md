@@ -51,7 +51,7 @@ Click any visible part of a car to work it: doors, trunk, wing, fans, headlights
 
 On Linux, let the phone through your firewall on UDP port 47800, for example `ufw allow from 192.168.0.0/24 to any port 47800 proto udp`.
 
-**Menus:** use the arrows on the phone, **Select** and **Back**. To draw a track, go to **Draw** on the track screen, press **Select** and draw a closed loop on the phone. Select a drawn track to rename or delete it.
+**Menus:** use the arrows on the phone, **Select** and **Back**. Up and down move through a list. Left and right change a value or move along a row. On a keyboard, the arrows, Enter and Esc do the same. To draw a track, go to **Draw** on the track screen, press **Select** and draw a closed loop on the phone. Select a drawn track to rename or delete it.
 
 **"Another controller is playing":** close the controller app on the other phone or Simulator. The web version takes one controller.
 

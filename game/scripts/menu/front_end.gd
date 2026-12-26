@@ -626,9 +626,6 @@ func _navigate(msg: Dictionary) -> void:
 	if panel == "pause" and action == "display":
 		drive.open_roadster()
 		return
-	# Every car sits in one row here, and the paint row is hidden.
-	if panel == "lineup":
-		action = {"up": "left", "down": "right"}.get(action, action)
 	if panel == DRAW:
 		if action == "back":
 			drive.track_sketch.back()

@@ -75,11 +75,11 @@ func _initialize() -> void:
 		drive().menu.set_screen("track")
 	)
 	_queue(3, func() -> void:
-		_key(KEY_DOWN)
+		_key(KEY_UP)
 		_key(KEY_ENTER)
 	)
 	_queue(3, func() -> void:
-		_check(drive().menu.screen == FrontEnd.DRAW and drive().track_sketch.visible, "Down, Enter opens the drawing screen")
+		_check(drive().menu.screen == FrontEnd.DRAW and drive().track_sketch.visible, "Up from the first track, Enter opens the drawing screen")
 		_check(drive().track_sketch._name_edit.text == "Track 3", "the name field defaults to the next name")
 		var sk := drive().track_sketch
 		sk.stroke = PackedVector2Array([Vector2(10, 200), Vector2(14, 204), Vector2(20, 210)])
@@ -93,12 +93,12 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive().menu.screen == "track", "Esc goes back to the track step")
-		_key(KEY_UP)
+		_key(KEY_DOWN)
 		for k in TrackCatalog.TRACKS.size():
-			_key(KEY_RIGHT)
+			_key(KEY_DOWN)
 	)
 	_queue(3, func() -> void:
-		_check(drive().menu.track_id() == UserTracks.catalog_id(eight) and drive().menu.rebuild_pending(), "Right picks the saved track and a rebuild is due")
+		_check(drive().menu.track_id() == UserTracks.catalog_id(eight) and drive().menu.rebuild_pending(), "Down picks the saved track and a rebuild is due")
 		_check(drive().menu_ui.visible, "the track step still shows")
 	)
 	_queue(150, func() -> void:
@@ -168,10 +168,10 @@ func _initialize() -> void:
 	_queue(3, func() -> void:
 		_check(drive().menu_ui.dialog.is_empty() and TrackCatalog.display_name(UserTracks.catalog_id(eight)) == "Figure of eight", "Enter renames it")
 		for k in TrackCatalog.TRACKS.size():
-			_key(KEY_RIGHT)
+			_key(KEY_DOWN)
 	)
 	_queue(3, func() -> void:
-		_check(drive().menu.track_id() == UserTracks.catalog_id(eight), "Right selects it again")
+		_check(drive().menu.track_id() == UserTracks.catalog_id(eight), "Down selects it again")
 		_key(KEY_DELETE)
 	)
 	_queue(3, func() -> void:

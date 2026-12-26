@@ -24,6 +24,9 @@ static var _thumbs := {}
 
 var drive: DriveScene
 var focus := 0
+## The mode the arrows are on. Enter picks it, because the choice decides which rows follow.
+var mode_focus := ""
+var _mode_seen := ""
 var dialog := {}
 var dialog_focus := 0
 var _dragging := false
@@ -68,7 +71,8 @@ func rows() -> Array:
 func rows_for(screen: String) -> Array:
 	match screen:
 		"car":
-			return ["car", "paint"]
+			# From top to bottom, as on the screen.
+			return ["paint", "car"]
 		"track":
 			return ["track", "draw"]
 		"mode":
@@ -76,6 +80,54 @@ func rows_for(screen: String) -> Array:
 				return ["mode", "ai_level", "opponents", "laps", "lighting"]
 			return ["mode", "lighting"]
 	return []
+
+
+## Where Up and Down stop, from top to bottom: each entry of a vertical list, then the
+## single rows. Each is [row, entry].
+func stops() -> Array:
+	var out := []
+	for row_key: String in rows():
+		match row_key:
+			"track":
+				for id: String in TrackCatalog.ids():
+					out.append([row_key, id])
+			"mode":
+				for mode: String in FrontEnd.MODE_NAMES:
+					if mode in menu().modes():
+						out.append([row_key, mode])
+			_:
+				out.append([row_key, ""])
+	return out
+
+
+func _move(dir: int) -> void:
+	# The line-up is one row of cars, and hides the paint.
+	if drive.showroom.lineup:
+		return
+	var row_key: String = rows()[focus]
+	var list := stops()
+	var at := list.find([row_key, {"track": menu().track_id(), "mode": mode_focus}.get(row_key, "")])
+	var to: Array = list[posmod(at + dir, list.size())]
+	focus = rows().find(to[0])
+	if to[0] == "track" and to[1] != menu().track_id():
+		menu().set_value("track", to[1])
+	elif to[0] == "mode":
+		mode_focus = to[1]
+
+
+## Left and Right change the value of a row. A vertical list has none.
+func _adjust(dir: int) -> void:
+	var row_key: String = rows()[focus]
+	if not row_key in ["track", "draw", "mode"]:
+		_change(row_key, dir)
+
+
+func _first_row() -> int:
+	return maxi(rows().find("car"), 0)
+
+
+func _mode_pending() -> bool:
+	return menu().screen == "mode" and rows()[focus] == "mode" and mode_focus != menu().mode()
 
 
 func _update(delta: float) -> void:
@@ -87,8 +139,12 @@ func _update(delta: float) -> void:
 	if menu().screen != _screen_seen:
 		var from := _screen_seen
 		_screen_seen = menu().screen
-		focus = rows().find("draw") if from == FrontEnd.DRAW else 0
+		focus = rows().find("draw") if from == FrontEnd.DRAW else _first_row()
+		_mode_seen = ""
 		close_dialog()
+	if menu().mode() != _mode_seen:
+		_mode_seen = menu().mode()
+		mode_focus = _mode_seen
 	if _name_edit != null:
 		_name_edit.visible = visible and dialog.get("kind", "") == "rename"
 		if _name_edit.visible:
@@ -166,6 +222,8 @@ func _pick(key: String, value: Variant) -> void:
 		toast("%s needs the %s" % [FrontEnd.MODE_NAMES[value], "playground" if value == "topspeed" else "circuit"])
 		return
 	menu().set_value(key, value)
+	if key == "mode":
+		mode_focus = menu().mode()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -186,9 +244,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		match key.physical_keycode:
 			KEY_ESCAPE:
 				close_dialog()
-			KEY_LEFT, KEY_UP:
+			KEY_LEFT:
 				dialog_focus = maxi(dialog_focus - 1, 0)
-			KEY_RIGHT, KEY_DOWN:
+			KEY_RIGHT:
 				dialog_focus = mini(dialog_focus + 1, dialog_actions().size() - 1)
 			KEY_ENTER, KEY_KP_ENTER:
 				if not key.is_echo():
@@ -199,7 +257,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		phone_open = false
 		get_viewport().set_input_as_handled()
 		return
-	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
+	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_W, KEY_A, KEY_S, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
 		if key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE] and not key.is_echo():
 			pair_open = false
 		get_viewport().set_input_as_handled()
@@ -207,10 +265,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if menu().screen == "car":
 		if drive.showroom.rims_open:
 			match key.physical_keycode:
-				KEY_LEFT, KEY_UP, KEY_A:
+				KEY_UP, KEY_W:
 					_change("rims", -1)
-				KEY_RIGHT, KEY_DOWN, KEY_D:
+				KEY_DOWN, KEY_S:
 					_change("rims", 1)
+				# The strip of caliper colours, on the car that has one.
+				KEY_LEFT, KEY_A:
+					_change("calipers", -1)
+				KEY_RIGHT, KEY_D:
+					_change("calipers", 1)
 				KEY_ESCAPE, KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_R:
 					if not key.is_echo():
 						_close_rims()
@@ -260,21 +323,23 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 	match key.physical_keycode:
-		KEY_UP:
-			focus = posmod(focus - 1, list.size())
-		KEY_DOWN:
-			focus = posmod(focus + 1, list.size())
+		KEY_UP, KEY_W:
+			_move(-1)
+		KEY_DOWN, KEY_S:
+			_move(1)
 		KEY_LEFT, KEY_A:
-			if list[focus] != "draw":
-				_change(list[focus], -1)
+			_adjust(-1)
 		KEY_RIGHT, KEY_D:
-			if list[focus] != "draw":
-				_change(list[focus], 1)
+			_adjust(1)
 		KEY_L:
 			if not key.is_echo():
 				_change("lighting", 1)
 		KEY_ENTER, KEY_KP_ENTER:
-			if not key.is_echo():
+			if key.is_echo():
+				pass
+			elif _mode_pending():
+				_pick("mode", mode_focus)
+			else:
 				menu().next()
 		KEY_ESCAPE, KEY_BACKSPACE:
 			if not key.is_echo():
@@ -403,7 +468,7 @@ func _caption(pos: Vector2, title: String, row_key: String, screen: String) -> v
 
 func _toggle_lineup() -> void:
 	drive.showroom.lineup = not drive.showroom.lineup
-	focus = 0
+	focus = _first_row()
 	pair_open = false
 
 
@@ -514,7 +579,7 @@ func _rim_picker() -> void:
 	var view := "WHOLE CAR" if drive.showroom.rim_detail else "CLOSE-UP"
 	button(Rect2(size.x - MARGIN - 246, y, 246, 72), view, _toggle_rim_view, false, true, "rim_view")
 	if not touch_ui() and size.x >= 1260:
-		var keys := "↑↓ Rims    C Color    B Brakes    Space View    L Light" if roadster else "↑↓ Rims    Space View    L Light"
+		var keys := "↑↓ Rims    ←→ Color    B Brakes    Space View    L Light" if roadster else "↑↓ Rims    Space View    L Light"
 		caps(Vector2(MARGIN + 247, y + 44), keys, TEXT, 16)
 
 
@@ -570,7 +635,7 @@ func _paints(def: CarDefinition) -> float:
 			pill(chip.grow(-border), INK)
 		pill(chip.grow(-2.0 * border if pi == i else -1), def.paints[i])
 	Graphite.over_scene(self, Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), Graphite.title(750), 19, a(TEXT))
-	if focus == 1 and not drive.receiver.connected:
+	if menu().screen == "car" and rows()[focus] == "paint" and not drive.receiver.connected:
 		pill(Rect2(MARGIN, y - 10, r.size.x, 4), TEXT)
 	_pad_ring("car", "paint", r)
 	return r.end.x
@@ -903,7 +968,7 @@ func _mode_step(p: float, live: bool) -> void:
 		var tag: String = MODE_TAGS[mode] if ok else ("Playground only" if mode == "topspeed" else "Circuit only")
 		items.append([String(FrontEnd.MODE_NAMES[mode]).to_upper(), tag.to_upper(), ok])
 	var y := select_list("mode_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, names.find(m.mode()), func(i: int) -> void: _pick("mode", names[i]))
-	_pad_ring("mode", "mode", Rect2(x + PAD, top + PAD + 40.0 + names.find(m.mode()) * ROW_PITCH, w - PAD * 2.0, ROW_H))
+	_pad_ring("mode", "mode", Rect2(x + PAD, top + PAD + 40.0 + names.find(mode_focus) * ROW_PITCH, w - PAD * 2.0, ROW_H), _mode_pending())
 	draw_line(Vector2(x + PAD + 10, y + 8.0), Vector2(x + w - PAD - 10, y + 8.0), a(Color(1, 1, 1, 0.1)), 1.0)
 	y += 21.0
 	var fi := focus - 1 if live else -1
@@ -989,9 +1054,11 @@ func _bottom_bar() -> void:
 		stamp(next, "TRACK ↗", 40, Color.WHITE if over else TEXT)
 		return
 	if not touch_ui():
-		var hints := ["↑↓ select", "←→ change", "⏎ next", "esc back", "⇥ settings"]
-		if m.screen == "track" and TrackCatalog.is_drawn(m.track_id()):
-			hints = ["↑↓ select", "←→ change", "⏎ next", "R rename", "⌦ delete"]
+		var hints := ["↑↓ select", "←→ change", "⏎ choose" if _mode_pending() else "⏎ start", "esc back", "⇥ settings"]
+		if m.screen == "track":
+			hints = ["↑↓ select", "⏎ next", "esc back", "⇥ settings"]
+			if TrackCatalog.is_drawn(m.track_id()):
+				hints = ["↑↓ select", "⏎ next", "esc back", "R rename", "⌦ delete"]
 		var hx := MARGIN
 		for hstr: String in hints:
 			caps(Vector2(hx, y + 42.0), hstr, Color(1, 1, 1, 0.7), 14)
@@ -1076,8 +1143,8 @@ func _dialog_ring(i: int, r: Rect2) -> void:
 
 
 ## From across the room, the phone's d-pad needs a clearer mark than the caption's dot.
-func _pad_ring(screen: String, row_key: String, r: Rect2) -> void:
-	if drive.receiver.connected and screen == menu().screen and rows_for(screen).find(row_key) == focus:
+func _pad_ring(screen: String, row_key: String, r: Rect2, always := false) -> void:
+	if (always or drive.receiver.connected) and screen == menu().screen and rows_for(screen).find(row_key) == focus:
 		draw_rect(r.grow(5), a(TEXT), false, 3.0)
 
 
