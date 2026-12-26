@@ -68,6 +68,10 @@ func _bake() -> void:
 			while drive.warmup != null:
 				await _frame()
 			_walk()
+			if not _add_ray_variants(drive.track.surfaces):
+				push_error("The road has no ray tracing variant")
+				quit(1)
+				return
 			await _settle(drive)
 			print("bake_materials: %s, car %d, %d so far" % [tier, index, _found.size()])
 	_add_shader_files("res://")
@@ -96,6 +100,19 @@ func _bake() -> void:
 	FileAccess.open("user://shader_inputs.txt", FileAccess.WRITE).store_string("\n".join(inputs))
 	print("bake_materials: saved %d materials and %d labels" % [list.size(), _labels.size()])
 	quit()
+
+
+func _add_ray_variants(surfaces: TrackSurfaces) -> bool:
+	var plain := {}
+	for enabled: bool in [false, true]:
+		surfaces.set_metal_rays(enabled)
+		for road: ShaderMaterial in [surfaces.road_material, surfaces.road_far_material]:
+			_add(road)
+			if not enabled:
+				plain[road.shader.code] = true
+			elif plain.has(road.shader.code) or not road.shader.code.contains("#define METAL_RAYS"):
+				return false
+	return true
 
 
 func _settle(drive: DriveScene) -> void:
