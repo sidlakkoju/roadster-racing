@@ -43,9 +43,8 @@ jobs:
           if [[ $SETUP == true ]]; then
             current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           else
-            # The game's Linux and Windows downloads are published first.
-            current=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop" \
-              --jq '.body | capture("Linux and Windows built from (?<sha>[a-f0-9]{40})").sha')
+            newest=$(bash tools/desktop/publish.sh --mac-current)
+            [[ $newest == true ]] && current=$GITHUB_SHA || current="newer, and already published for the Mac"
           fi
           if [[ $SETUP == true && $current != "$GITHUB_SHA" ]] &&
              [[ $(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$current" --jq .status) == ahead ]]; then
