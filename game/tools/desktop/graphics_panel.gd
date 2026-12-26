@@ -26,6 +26,8 @@ var _drawn := 0
 # The higher level Auto wants, or -1. Changing level freezes the picture for a moment,
 # which a race can do without, so it waits for the garage.
 var _raise := -1
+# The empty background task queued behind the shader pipelines, or -1.
+var _marker := -1
 # rt/effect.gd, once Auto prepares a traced level.
 var _effect: Script
 var _initial_window_size := Vector2i.ZERO
@@ -146,7 +148,7 @@ func _update(_delta: float) -> void:
 	if drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
-		if drive.menu.active and _raise >= 0 and _level_ready(_raise):
+		if drive.menu.active and _raise >= 0 and _level_ready(_raise) and _pipelines_ready():
 			_set_level(_raise)
 		return
 	if _drawn == _last_frame:
@@ -170,6 +172,19 @@ func _level_ready(level: int) -> bool:
 	if _effect == null:
 		_effect = load("res://tools/desktop/rt/effect.gd")
 	return _effect.prepare(name == "path")
+
+
+# Changing level waits for every shader pipeline the engine still has queued: half a
+# minute on two cores just after the first launch. They start in order, so a task queued
+# behind them tells when they have run.
+func _pipelines_ready() -> bool:
+	if _marker < 0:
+		_marker = WorkerThreadPool.add_task(Time.get_ticks_usec)
+	if not WorkerThreadPool.is_task_completed(_marker):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_marker)
+	_marker = -1
+	return true
 
 
 func _exit_tree() -> void:

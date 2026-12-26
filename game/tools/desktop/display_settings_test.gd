@@ -71,11 +71,15 @@ func _run() -> void:
 	drive.set_graphics(1)
 	drive.race.state = RaceDirector.State.RACING
 	panel._scripted = false
+	await _frames()
 	panel._raise = 2
 	await _frames()
 	_check(drive.menu.graphics_index() == 1, "a race keeps its quality when Auto wants more")
 	drive.menu.open()
-	await _frames()
+	# The step waits for the shader pipelines still compiling.
+	for i in 100:
+		if panel._raise >= 0:
+			await _frames()
 	_check(drive.menu.graphics_index() == 2 and panel._raise == -1, "the garage raises quality")
 	panel._auto.ceiling = 2
 	var rebuilt: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
