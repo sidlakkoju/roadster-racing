@@ -34,8 +34,8 @@ else
   renderer=(--rendering-driver metal --rendering-method mobile)
   # Use the same Metal resource tracking when baking and running the app.
   export GODOT_MTL_SYNC_MODE=none
-  if ! xcrun metal --version >/dev/null 2>&1; then
-    echo "Xcode's Metal toolchain is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
+  if ! xcrun --no-cache --sdk iphoneos metal --version >/dev/null 2>&1; then
+    echo "Xcode's Metal toolchain for iOS is missing, so the shaders can't be baked. Install it with: xcodebuild -downloadComponent MetalToolchain" >&2
     exit 1
   fi
 fi
@@ -92,7 +92,18 @@ xcframework="$out/PhoneRacerGame/dylibs/bin/libracer_godot.ios.xcframework"
 for plist in "$xcframework"/ios-arm64*/libracer_godot.framework/Info.plist; do
   plutil -replace MinimumOSVersion -string 17.0 "$plist"
 done
-if grep -q "Metal shader baking limited to SPIR-V\|disabling shader baking" "$log"; then
-  echo "warning: Metal shaders were not fully baked (is Xcode's metal toolchain installed?); see ${log#$root/}" >&2
+if [[ $preset == iOS ]]; then
+  fully_baked=true
+  if grep -q "Metal shader baking limited to SPIR-V\|disabling shader baking" "$log"; then
+    fully_baked=false
+  fi
+  "$root/tools/ios/check_shaders.py" "$out/PhoneRacerGame.pck" || fully_baked=false
+  if [[ $fully_baked == false ]]; then
+    if [[ $mode == release ]]; then
+      echo "error: Metal shaders were not fully baked, so this release export can't ship; see ${log#$root/}" >&2
+      exit 1
+    fi
+    echo "warning: Metal shaders were not fully baked; see ${log#$root/}" >&2
+  fi
 fi
 echo "Xcode project exported to ${out#$root/}/PhoneRacerGame.xcodeproj"
