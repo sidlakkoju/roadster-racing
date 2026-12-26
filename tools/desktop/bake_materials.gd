@@ -198,6 +198,11 @@ func _add(material: Material) -> void:
 	if material is ShaderMaterial:
 		_add_shader((material as ShaderMaterial).shader)
 		return
+	if material.has_meta("gfx_filter") and material.get_meta("gfx_filter") != (material as BaseMaterial3D).texture_filter:
+		var first := material.duplicate() as BaseMaterial3D
+		first.texture_filter = material.get_meta("gfx_filter")
+		first.remove_meta("gfx_filter")
+		_add(first)
 	var key := material.get_class()
 	for p: Dictionary in material.get_property_list():
 		if p["type"] in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT] and not p["name"].begins_with("resource_"):
