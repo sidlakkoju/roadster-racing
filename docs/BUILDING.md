@@ -138,7 +138,8 @@ Without precompiled shaders, the first launch on a Mac compiles thousands of the
 1. `tools/desktop/bake_materials.gd` runs the game with nothing drawn: the garage, then a race and the cockpit in each car, at Max and at the default graphics level. It saves a copy of every material it meets, because Godot's exporter only compiles shaders for saved materials.
 2. The export compiles them for macOS 14 and later.
 3. `tools/web/reblock_pack.py --shaders` drops the source text stored beside each library.
-4. The build fails if the pack has an uncompiled shader, or lacks one that Godot created in step 1.
+4. The compiled shaders are kept in `build/mac-shaders/`, and in CI's cache. A later build reuses them while everything they depend on is the same: Godot, the Metal compiler and SDK, the build scripts, every game file that isn't a script, and the list of materials from step 1. `shader_key()` in `tools/build_desktop.py` has the details.
+5. Every build, including one that reuses them, fails if the pack has an uncompiled shader, or lacks one that Godot created in step 1.
 
 Build machines can't draw the game, so also play the packaged game once on a real Mac after changing materials. This fails if it had to compile a shader:
 

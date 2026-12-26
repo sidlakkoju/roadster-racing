@@ -109,6 +109,18 @@ class ReblockPack(unittest.TestCase):
             if len(raw) >= 4096:
                 self.assertEqual(new[name][1], rscc(raw, len(raw) + 1))
 
+    def test_added_files(self):
+        folder = self.folder / "extra"
+        (folder / ".godot/shader_cache").mkdir(parents=True)
+        (folder / ".godot/shader_cache/one.metal.cache").write_bytes(b"library")
+        path = self.reblocked("added.pck", "--block-size", str(MIB), "--add", str(folder))
+        new = files(path)
+        added = [name for name in new if name not in files(self.pack)]
+        self.assertEqual([name.rstrip(b"\0") for name in added], [b".godot/shader_cache/one.metal.cache"])
+        self.assertEqual((len(added[0]) % 4, new[added[0]]), (0, (0, b"library")))
+        again = subprocess.run([sys.executable, SCRIPT, "--add", folder, path], capture_output=True, text=True)
+        self.assertIn("already in the pack", again.stderr)
+
     def test_missing_zstd_fails(self):
         path = self.folder / "none.pck"
         shutil.copy(self.pack, path)

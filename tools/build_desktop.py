@@ -4,6 +4,7 @@
     build_desktop.py                      compile the simulation, export and test
     build_desktop.py --library <target>   only compile it for one of TARGETS
 """
+import hashlib
 import os
 from pathlib import Path
 import platform
@@ -31,6 +32,7 @@ MAC = PRESET == "macOS"
 TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"] if MAC else ["host"]
 LIBS = BUILD / "library"
 SESSION = BUILD / "material-session"
+SHADERS = BUILD / "mac-shaders"
 EDITOR = os.environ.get("GODOT", "godot")
 # CI restores the imported assets from a cache (tools/import_cache.py).
 IMPORT_CACHE = os.environ.get("RACER_IMPORT_CACHE") == "1"
@@ -139,6 +141,43 @@ def windowed(step, *args, project=PROJECT, **env):
     return log.read_text(encoding="utf-8")
 
 
+def shader_key():
+    """What the compiled shaders depend on. The material step lists what decides each
+    material's shader. Every other file but the scripts counts, except that only the name
+    matters for pictures, sounds, fonts and data."""
+    key = hashlib.sha256()
+    for args in ([EDITOR, "--version"], ["xcrun", "-sdk", "macosx", "metal", "--version"],
+                 ["xcrun", "-sdk", "macosx", "--show-sdk-version"]):
+        key.update(subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()[0].encode() + b"\0")
+    for file in (Path(__file__), ROOT / "tools/desktop/bake_materials.gd", ROOT / "tools/desktop/baked_shaders.py", ROOT / "tools/web/reblock_pack.py"):
+        key.update(file.read_bytes() + b"\0")
+    key.update(next(SESSION.rglob("shader_inputs.txt")).read_bytes() + b"\0")
+    names_only = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".hdr", ".exr", ".ogg", ".wav", ".mp3", ".ttf", ".otf", ".woff2", ".json", ".txt", ".md"}
+    for file in sorted(GAME.rglob("*")):
+        path = file.relative_to(GAME)
+        if path.parts[0] in (".godot", "bin", "baked_start", "tests", "web") or file.suffix in (".gd", ".uid") or not file.is_file():
+            continue
+        key.update(path.as_posix().encode() + b"\0")
+        if path.with_suffix("").suffix not in names_only and file.suffix not in names_only:
+            key.update(hashlib.sha256(file.read_bytes()).digest())
+    return key.hexdigest()
+
+
+def keep_shaders(key):
+    """Keep the pack's compiled shaders for later builds with the same key."""
+    shutil.rmtree(SHADERS, ignore_errors=True)
+    pack = Pack(next(PLAYER.rglob("*.pck")))
+    for entry in pack.entries:
+        if entry["res"].startswith(baked_shaders.FOLDER):
+            file = SHADERS / "files" / entry["res"].removeprefix("res://")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(pack.data[entry["ofs"]:entry["ofs"] + entry["size"]])
+    (SHADERS / "key").write_text(key)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"shaders={key}\n")
+
+
 def session_shaders(home):
     """The shaders Godot compiled and saved while the game ran with this home folder."""
     caches = list(home.rglob("shader_cache"))
@@ -216,20 +255,31 @@ def export():
                       HOME=str(SESSION), CFFIXED_USER_HOME=str(SESSION))
     if "bake_materials: saved" not in output or "SCRIPT ERROR" in output:
         sys.exit(f"Desktop materials failed:\n{output}")
+    key = shader_key()
+    if (SHADERS / "key").is_file() and (SHADERS / "key").read_text() == key:
+        print(f"Reusing the compiled shaders {key}", flush=True)
+        config = PROJECT / "export_presets.cfg"
+        mac = "[preset.5.options]"
+        before, options = config.read_text(encoding="utf-8").split(mac)
+        config.write_text(before + mac + options.replace("shader_baker/enabled=true", "shader_baker/enabled=false", 1), encoding="utf-8")
+        run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
+        return SHADERS / "files"
+    print(f"Compiling the shaders {key}", flush=True)
     output = windowed("export", "--export-release", PRESET, PLAYER)
     for problem in ("Metal shader baking limited to SPIR-V", "disabling shader baking", "Metal compiler", "Project export"):
         if any("ERROR:" in line or "WARNING:" in line for line in output.splitlines()
                if problem in line and "created empty library" not in line):
             sys.exit(f"Desktop export couldn't bake the shaders:\n{output}")
+    return key
 
 
-def recompress():
+def recompress(shaders=None):
     """Rewrite the pack's compressed resources in larger blocks, so the ZIP shrinks."""
     pack = next((PLAYER / "Contents/Resources" if MAC else OUT).glob("*.pck"))
     # Reading a model's dependencies in the garage decompresses its first block, on the
     # main thread. 256 KiB blocks save most of what 1 MiB ones do and add about 0.3 ms
     # to that for the roadster instead of 1.8.
-    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), *(["--shaders"] if MAC else []), pack)
+    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), *(["--add", shaders] if isinstance(shaders, Path) else ["--shaders"] if MAC else []), pack)
     if MAC:
         # The app's signature covers the pack. Nested code keeps its own.
         run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", PLAYER)
@@ -309,7 +359,9 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True)
     stage()
     native()
-    export()
-    recompress()
+    shaders = export()
+    recompress(shaders)
     smoke_test()
+    if isinstance(shaders, str):
+        keep_shaders(shaders)
     package()

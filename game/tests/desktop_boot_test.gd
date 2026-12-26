@@ -74,17 +74,51 @@ func _picks_ready(car: Car, prepared: Dictionary) -> bool:
 
 
 func _check_replaced_shaders() -> void:
+	const FILES := ["Scene/a/replaced.cache", "Scene/a/own.cache", "Scene/b/replaced.cache", "Other/b/own.cache"]
 	var saved := "user://boot_test_saved"
 	var baked := "user://boot_test_baked"
-	for path in [saved + "/Scene/a/replaced.cache", saved + "/Scene/a/own.cache", saved + "/Other/b/own.cache", baked + "/Scene/a/replaced.cache"]:
-		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-		FileAccess.open(path, FileAccess.WRITE).store_string("x")
+	var outside := "user://boot_test_outside"
+	for file: String in FILES:
+		_write(saved.path_join(file))
+		_write(outside.path_join(file))
+		if file.ends_with("replaced.cache"):
+			_write(baked.path_join(file))
 	var boot: Script = load("res://scripts/drive/boot_desktop.gd")
 	_check(boot.drop_replaced_shaders(saved, "user://boot_test_missing") == 0, "Without shipped shaders the saved ones stay")
-	_check(boot.drop_replaced_shaders(saved, baked) == 1 and not FileAccess.file_exists(saved + "/Scene/a/replaced.cache"), "A saved shader that the app now ships is dropped")
+	_check(boot.drop_replaced_shaders("user://boot_test_missing", baked) == 0, "Without saved shaders there is nothing to drop")
+
+	if OS.get_name() != "Windows":
+		var links := DirAccess.open(saved)
+		links.rename("Scene/b", "Scene/moved")
+		links.create_link(ProjectSettings.globalize_path(outside + "/Scene/b"), ProjectSettings.globalize_path(saved + "/Scene/b"))
+		links.remove("Scene/a/replaced.cache")
+		links.create_link(ProjectSettings.globalize_path(outside + "/Scene/a/replaced.cache"), ProjectSettings.globalize_path(saved + "/Scene/a/replaced.cache"))
+		links.create_link(ProjectSettings.globalize_path(outside), ProjectSettings.globalize_path("user://boot_test_link"))
+		_check(boot.drop_replaced_shaders(saved, baked) == 0 and boot.drop_replaced_shaders("user://boot_test_link", baked) == 0, "Links are skipped")
+		_check(FILES.all(func(file: String) -> bool: return FileAccess.file_exists(outside.path_join(file))), "Nothing outside the saved shaders is dropped")
+		links.remove("Scene/a/replaced.cache")
+		_write(saved + "/Scene/a/replaced.cache")
+		links.remove("Scene/b")
+		links.rename("Scene/moved", "Scene/b")
+		DirAccess.remove_absolute("user://boot_test_link")
+
+		FileAccess.set_unix_permissions(saved + "/Scene/a", 0x140)
+		var kept: int = boot.drop_replaced_shaders(saved, baked)
+		FileAccess.set_unix_permissions(saved + "/Scene/a", 0x1C0)
+		_check(kept == 1 and FileAccess.file_exists(saved + "/Scene/a/replaced.cache") and not FileAccess.file_exists(saved + "/Scene/b/replaced.cache"), "A folder that can't be changed doesn't stop the rest")
+		_write(saved + "/Scene/b/replaced.cache")
+
+	DirAccess.remove_absolute(saved + "/Scene/b/replaced.cache")
+	_check(boot.drop_replaced_shaders(saved, baked) == 1 and not FileAccess.file_exists(saved + "/Scene/a/replaced.cache"), "The next start finishes an interrupted cleanup")
 	_check(FileAccess.file_exists(saved + "/Scene/a/own.cache") and FileAccess.file_exists(saved + "/Other/b/own.cache"), "Other saved shaders stay")
 	_check(FileAccess.file_exists(baked + "/Scene/a/replaced.cache"), "The shipped shaders are untouched")
-	for path in [saved + "/Scene/a/own.cache", saved + "/Other/b/own.cache", baked + "/Scene/a/replaced.cache"]:
-		DirAccess.remove_absolute(path)
-	for folder in [saved + "/Scene/a", saved + "/Scene", saved + "/Other/b", saved + "/Other", saved, baked + "/Scene/a", baked + "/Scene", baked]:
-		DirAccess.remove_absolute(folder)
+	for root_folder in [saved, baked, outside]:
+		for file: String in FILES:
+			DirAccess.remove_absolute(root_folder.path_join(file))
+		for child in ["Scene/a", "Scene/b", "Scene", "Other/b", "Other", ""]:
+			DirAccess.remove_absolute(root_folder.path_join(child))
+
+
+func _write(path: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	FileAccess.open(path, FileAccess.WRITE).store_string("x")

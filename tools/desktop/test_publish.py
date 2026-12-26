@@ -29,7 +29,7 @@ def test_publish():
             result = subprocess.run(["bash", SCRIPTS / script, *args], cwd=root, env=env,
                                     capture_output=True, text=True)
             assert (result.returncode == 0) == success, (result.stdout, result.stderr)
-            return result.stderr
+            return result.stdout if script == "publish.sh" else result.stderr
 
         mock("gh", """
 echo "$@" >> "$PWD/log"
@@ -51,7 +51,7 @@ PY
     ;;
   *git/refs/tags/desktop*) [[ -z ${FAIL_TAG:-} ]];;
   */compare/*)
-    [[ $* == *"/compare/$(printf 'e%.0s' {1..40})...$GITHUB_SHA "* ]]
+    [[ $* == *"/compare/$(printf "${PUBLISHED:-e}%.0s" {1..40})...$GITHUB_SHA "* ]]
     if grep -q 'release upload' log; then echo "${AFTER-$BEFORE}"; else echo "$BEFORE"; fi;;
 esac
 """)
@@ -83,30 +83,40 @@ esac
         for cmd in ["codesign", "spctl", "xcrun", "ditto"]:
             mock(cmd, "exit 0")
         (dist / "log").unlink()
-        env["BEFORE"] = "identical"
+        env["PUBLISHED"] = "b"
         run("publish.sh", "--mac-only", dist)
         log = (dist / "log").read_text()
-        assert "label=Notarized" in log and "next-232-1-" + MAC in log
+        assert "label=Notarized " + "a"*40 in log and "next-232-1-" + MAC in log
+        assert "Linux and Windows built from " + "e"*40 + ". macOS universal: Notarized " + "a"*40 in log
+        assert "refs/tags" not in log
         assert "next-232-1-" + NAMES[0] not in log
-        assert hashlib.sha256((dist / MAC).read_bytes()).hexdigest() in (dist / "SHA256SUMS").read_text()
+        sums = dict(reversed(line.split("  ")) for line in (dist / "SHA256SUMS").read_text().splitlines())
+        assert sums == {NAMES[0]: "0"*64, NAMES[1]: "1"*64, MAC: hashlib.sha256((dist / MAC).read_bytes()).hexdigest()}
+        for status, current in [("ahead", "true"), ("identical", "true"), ("behind", "false")]:
+            env["BEFORE"] = status
+            (dist / "log").write_text("")
+            (root / "log").write_text("")
+            assert run("publish.sh", "--mac-current").strip() == current
+        for status in ["diverged", ""]:
+            env["BEFORE"] = status
+            run("publish.sh", "--mac-current", success=False)
+        env["BEFORE"] = "identical"
         # This commit against the published one, before and after the upload.
         # Empty is a failed API call.
-        both, mac_only = [(), ("--mac-only", dist)], [("--mac-only", dist)]
+        both = [(), ("--mac-only", dist)]
         for modes, change, success, uploaded in [
                 (both, dict(CORRUPT="yes"), False, True),
                 (both, dict(BEFORE="behind"), True, False),
                 (both, dict(BEFORE="diverged"), False, False),
                 (both, dict(BEFORE=""), False, False),
                 (both, dict(NOTES="No commit"), False, False),
-                (mac_only, dict(BEFORE="ahead"), False, False),
                 (both, dict(AFTER="behind"), True, True),
                 (both, dict(AFTER="diverged"), False, True),
-                (both, dict(AFTER=""), False, True),
-                (mac_only, dict(AFTER="ahead"), False, True)]:
+                (both, dict(AFTER=""), False, True)]:
             for args in modes:
                 (dist / "log").write_text("")
                 saved = dict(env)
-                env.update(change)
+                env.update(change, PUBLISHED="b" if args else "e")
                 run("publish.sh", *args, success=success)
                 env.clear()
                 env.update(saved)
@@ -122,6 +132,13 @@ esac
         assert "DELETE" not in log and "release edit" not in log
         assert "/assets/4 -f name=SHA256SUMS" in log and "/assets/3 -f name=" + MAC in log
         del env["FAIL_RENAME"]
+        unlabelled = [dict(a, label="") for a in assets]
+        (dist / "assets").write_text(json.dumps(unlabelled))
+        (dist / "log").write_text("")
+        run("publish.sh", "--mac-only", dist)
+        log = (dist / "log").read_text()
+        assert "/compare/" not in log and "label=Notarized " + "a"*40 in log
+        (dist / "assets").write_text(json.dumps(assets))
         mock("spctl", "exit 1")
         (dist / "log").unlink()
         run("publish.sh", "--mac-only", dist, success=False)

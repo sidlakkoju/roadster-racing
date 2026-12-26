@@ -2,6 +2,10 @@ name: Desktop builds
 
 on:
   workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,11 +77,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { id: linux, os: ubuntu-22.04, target: host }
-          - { id: windows, os: windows-2025, target: host }
-          - { id: mac-arm64, os: macos-26-intel, target: aarch64-apple-darwin }
-          - { id: mac-x86_64, os: macos-26-intel, target: x86_64-apple-darwin }
+        include: >-
+          ${{ fromJSON(inputs.mac && '[
+            { "id": "mac-arm64", "os": "macos-26-intel", "target": "aarch64-apple-darwin" },
+            { "id": "mac-x86_64", "os": "macos-26-intel", "target": "x86_64-apple-darwin" }
+          ]' || '[
+            { "id": "linux", "os": "ubuntu-22.04", "target": "host" },
+            { "id": "windows", "os": "windows-2025", "target": "host" }
+          ]') }}
     # Any runner can pass a cached library on to the build.
     runs-on: ${{ needs.plan.outputs[matrix.id] == 'true' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 45
@@ -142,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2025, macos-26-intel]
+        os: ${{ fromJSON(inputs.mac && '["macos-26-intel"]' || '["ubuntu-22.04", "windows-2025"]') }}
     runs-on: ${{ matrix.os == 'macos-26-intel' && 'macos-26' || matrix.os }}
     timeout-minutes: 150
     env:
@@ -249,10 +256,24 @@ jobs:
       - name: Metal compiler
         if: runner.os == 'macOS'
         run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Compiled Mac shaders
+        if: runner.os == 'macOS'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/mac-shaders
+          key: mac-shaders-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mac-shaders-
       - name: Export and smoke-test
+        id: export
         env:
           RACER_IMPORT_CACHE: 1
         run: python tools/build_desktop.py
+      - name: Save the compiled Mac shaders
+        if: steps.export.outputs.shaders != ''
+        uses: actions/cache/save@v5
+        with:
+          path: build/mac-shaders
+          key: mac-shaders-${{ steps.export.outputs.shaders }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save the imported assets
         if: github.ref == 'refs/heads/main' && steps.imports.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -278,6 +299,7 @@ jobs:
 
   intel:
     needs: build
+    if: inputs.mac
     name: start the Mac app on Intel
     runs-on: macos-26-intel
     timeout-minutes: 15
