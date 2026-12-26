@@ -590,17 +590,22 @@ func phone_screen() -> String:
 		var graphics := drive.settings_panel.graphics_panel
 		return "graphics" if graphics != null and graphics.visible else "settings"
 	if drive.tuning_panel.visible:
-		return "confirm" if drive.tuning_panel.confirming else "tuning"
+		if drive.tuning_panel.confirming:
+			return "confirm"
+		# The phone's Select saves while it's on a setting, so the buttons are a panel of their own.
+		return "tuning_buttons" if drive.tuning_panel.button_focus != "" else "tuning"
 	if active:
 		if not drive.menu_ui.dialog.is_empty():
 			return String(drive.menu_ui.dialog["kind"])
+		if screen != DRAW and (drive.menu_ui.pair_open or drive.menu_ui.phone_open):
+			return "pair" if drive.menu_ui.pair_open else "phone"
 		if drive.showroom.rims_open:
 			return "rims"
 		if drive.showroom.lineup:
 			return "lineup"
 		return screen
 	if drive.pause_menu.wanted():
-		return "pause"
+		return "pair" if drive.pause_menu.pair_open else "pause"
 	if drive.hud.results_ready():
 		return "results"
 	return ""
@@ -632,10 +637,15 @@ func _navigate(msg: Dictionary) -> void:
 		return
 	if panel == "pause" and action == "display":
 		drive.open_roadster()
+		if drive.roadster_console != null:
+			drive.roadster_console.guide()
 		return
 	if panel == DRAW:
 		if action == "back":
 			drive.track_sketch.back()
+		return
+	if panel == "tuning" and action == "reset_section":
+		drive.tuning_panel._reset_section()
 		return
 	if not PHONE_KEYS.has(action):
 		return
@@ -643,6 +653,8 @@ func _navigate(msg: Dictionary) -> void:
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.physical_keycode = PHONE_KEYS[action]
+	# A held arrow repeats. Older apps don't say so.
+	key.echo = bool(msg.get("held", false))
 	match panel:
 		"pause":
 			if action == "back":
@@ -653,13 +665,13 @@ func _navigate(msg: Dictionary) -> void:
 			drive.settings_panel.graphics_panel._unhandled_key_input(key)
 		"settings":
 			drive.settings_panel._unhandled_key_input(key)
-		"tuning":
+		"tuning", "tuning_buttons", "confirm":
 			drive.tuning_panel._unhandled_key_input(key)
 		_:
-			drive.menu_ui._unhandled_key_input(key)
-			# On a phone, deleting takes a deliberate move off Cancel.
-			if action == "delete" and not drive.menu_ui.dialog.is_empty():
-				drive.menu_ui.dialog_focus = 0
+			if active:
+				drive.menu_ui._unhandled_key_input(key)
+			else:
+				drive.pause_menu._unhandled_key_input(key)
 
 
 func handle_command(msg: Dictionary, ip: String, port: int) -> void:

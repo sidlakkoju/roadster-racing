@@ -21,6 +21,9 @@ var category := 0
 var selected := 0
 var status := ""
 var confirming := false
+## The button the arrows are on, or "" for the selected setting.
+var button_focus := ""
+var confirm_focus := 0
 
 var _dragging := false
 var _track := Rect2()
@@ -52,6 +55,7 @@ func open_garage(room: Showroom) -> void:
 func _notification(what: int) -> void:
 	super._notification(what)
 	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		button_focus = ""
 		if is_visible_in_tree():
 			springs.snap("open", 0.0)
 		else:
@@ -96,41 +100,124 @@ func select_field(field_name: String) -> void:
 	var i := schema.find_row(field_name)
 	if i < 0:
 		return
+	button_focus = ""
 	category = _garage.section_of(i)
 	selected = _rows().find(i)
 	_garage.room.inspection.focus(self)
 
 
 func set_category(index: int) -> void:
+	button_focus = ""
 	category = posmod(index, _categories().size())
 	selected = 0
 	_garage.room.inspection.focus(self)
 
 
 func _select(pos: int) -> void:
+	button_focus = ""
 	selected = pos
 	_garage.room.inspection.focus(self)
 
 
-## Up and Down go through the open section, then on into the next one down the list.
+## The buttons above the settings that work now, in rows from the top.
+func _buttons() -> Array:
+	var top := ["save", "close"]
+	if _can_reset_all():
+		top.push_front("reset_all")
+	return [top, (["replay"] if _garage.room.inspection.group != "" else []) + ["view", "zoom_out", "zoom_in"]]
+
+
+func _can_reset_all() -> bool:
+	return range(schema.rows.size()).any(schema.changed)
+
+
+## Up and Down go through the open section, then on into the next one down the list. The
+## buttons at the top come between the last setting and the first.
 func _walk(dir: int) -> void:
+	if button_focus != "":
+		var rows := _buttons()
+		var to_row := (0 if button_focus in rows[0] else 1) + dir
+		if to_row in [0, 1]:
+			button_focus = "save" if to_row == 0 else "view"
+			return
+		category = 0 if dir > 0 else _categories().size() - 1
+		_select(0 if dir > 0 else _rows().size() - 1)
+		return
 	var to := selected + dir
 	if to < 0 or to >= _rows().size():
-		category = posmod(category + dir, _categories().size())
+		var next := category + dir
+		if next < 0 or next >= _categories().size():
+			button_focus = "view" if dir < 0 else "save"
+			return
+		category = next
 		to = 0 if dir > 0 else _rows().size() - 1
 	_select(to)
+
+
+func _press_button() -> void:
+	springs.kick("press:" + button_focus, 0.9)
+	match button_focus:
+		"reset_all":
+			_ask_reset()
+		"save":
+			_save()
+		"close":
+			visible = false
+		"replay":
+			_garage.room.inspection.replay()
+		"view":
+			_toggle_view()
+		"zoom_out":
+			_garage.room.inspection.zoom(1.16)
+		"zoom_in":
+			_garage.room.inspection.zoom(0.86)
+
+
+## What the button above the car says it does.
+func _toggle_view() -> void:
+	var view := _garage.room.inspection
+	if view.whole and view.can_focus():
+		view.focus(self)
+	else:
+		view.overview()
+
+
+func _ask_reset() -> void:
+	confirming = true
+	confirm_focus = 0
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed():
 		return
+	_keys_used = true
 	var key := event as InputEventKey
 	if confirming:
 		match key.physical_keycode:
+			KEY_LEFT:
+				confirm_focus = 0
+			KEY_RIGHT:
+				confirm_focus = 1
 			KEY_ENTER, KEY_KP_ENTER:
-				_reset_all()
+				if key.is_echo():
+					pass
+				elif confirm_focus == 1:
+					_reset_all()
+				else:
+					confirming = false
 			KEY_ESCAPE:
 				confirming = false
+		get_viewport().set_input_as_handled()
+		return
+	if button_focus != "" and key.physical_keycode in [KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER]:
+		if key.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			if not key.is_echo():
+				_press_button()
+		else:
+			var rows := _buttons()
+			var lane: Array = rows[0] if button_focus in rows[0] else rows[1]
+			var to := lane.find(button_focus) + (1 if key.physical_keycode == KEY_RIGHT else -1)
+			button_focus = lane[clampi(to, 0, lane.size() - 1)]
 		get_viewport().set_input_as_handled()
 		return
 	match key.physical_keycode:
@@ -144,6 +231,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				var scale := 10.0 if key.shift_pressed else (0.1 if key.alt_pressed else 1.0)
 				schema.nudge(row, -1.0 if key.physical_keycode == KEY_LEFT else 1.0, scale)
 				status = ""
+		KEY_SPACE:
+			if not key.is_echo():
+				_toggle_view()
 		KEY_TAB:
 			set_category(category + (-1 if key.shift_pressed else 1))
 		KEY_BRACKETLEFT:
@@ -187,6 +277,8 @@ func _reset_all() -> void:
 func _update(_delta: float) -> void:
 	if not visible:
 		return
+	if button_focus != "" and _garage != null and not button_focus in _buttons()[0] + _buttons()[1]:
+		button_focus = "save" if button_focus == "reset_all" else "view"
 	_overlay.visible = confirming
 	_overlay.position = Vector2.ZERO
 	_overlay.size = size
@@ -198,6 +290,8 @@ func _draw() -> void:
 	_fade = clampf(k, 0.0, 1.0)
 	_live = not confirming
 	_draw_garage()
+	if not confirming:
+		focus_ring(button_focus)
 
 
 func _draw_confirm(c: MenuDraw) -> void:
@@ -219,8 +313,9 @@ func _draw_confirm(c: MenuDraw) -> void:
 	var bw := (w - 72 - 14) * 0.5
 	c.button(Rect2(box.position + Vector2(36, 168), Vector2(bw, 56)), "CANCEL", func() -> void: confirming = false, false, true, "confirm_cancel")
 	c.warn_button(Rect2(box.position + Vector2(50 + bw, 168), Vector2(bw, 56)), "Reset all", _reset_all, "confirm_reset")
+	c.focus_ring(["confirm_cancel", "confirm_reset"][confirm_focus])
 	if not touch_ui():
-		c.caps(Vector2(box.position.x + 36, box.end.y - 26), "⏎ reset   esc cancel", DIM, 13)
+		c.caps(Vector2(box.position.x + 36, box.end.y - 26), "←→ choose   ⏎ select   esc cancel", DIM, 13)
 	c.end_layer()
 
 
@@ -296,7 +391,7 @@ func _draw_garage() -> void:
 	var save := Rect2(end - 276, 30, 142, 58)
 	button(Rect2(end - 118, 30, 118, 58), "Done", func() -> void: visible = false, false, true, "close")
 	button(save, "Save", _save, true, not confirming, "save")
-	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", func() -> void: confirming = true, false, range(schema.rows.size()).any(schema.changed), "reset_all")
+	button(Rect2(save.position.x - 158, 30, 142, 58), "Reset all", _ask_reset, false, _can_reset_all(), "reset_all")
 	var title := status if status != "" else schema.car_name().to_upper() + ("   /   Unsaved" if schema.unsaved else "")
 	headline(Vector2(start, 68), Graphite.fit(title.to_upper(), Graphite.display(), 21, avail - 460), 21, Graphite.RED if status.begins_with("Save failed") else TEXT)
 	_garage.parts(self)

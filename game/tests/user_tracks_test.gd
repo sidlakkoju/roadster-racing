@@ -75,11 +75,12 @@ func _initialize() -> void:
 		drive().menu.set_screen("track")
 	)
 	_queue(3, func() -> void:
-		_key(KEY_UP)
+		for i in TrackCatalog.count():
+			_key(KEY_DOWN)
 		_key(KEY_ENTER)
 	)
 	_queue(3, func() -> void:
-		_check(drive().menu.screen == FrontEnd.DRAW and drive().track_sketch.visible, "Up from the first track, Enter opens the drawing screen")
+		_check(drive().menu.screen == FrontEnd.DRAW and drive().track_sketch.visible, "Down past the last track, Enter opens the drawing screen")
 		_check(drive().track_sketch._name_edit.text == "Track 3", "the name field defaults to the next name")
 		var sk := drive().track_sketch
 		sk.stroke = PackedVector2Array([Vector2(10, 200), Vector2(14, 204), Vector2(20, 210)])
@@ -93,12 +94,12 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive().menu.screen == "track", "Esc goes back to the track step")
-		_key(KEY_DOWN)
-		for k in TrackCatalog.TRACKS.size():
-			_key(KEY_DOWN)
+		# From Draw to the last track, then to the one before.
+		_key(KEY_UP)
+		_key(KEY_UP)
 	)
 	_queue(3, func() -> void:
-		_check(drive().menu.track_id() == UserTracks.catalog_id(eight) and drive().menu.rebuild_pending(), "Down picks the saved track and a rebuild is due")
+		_check(drive().menu.track_id() == UserTracks.catalog_id(eight) and drive().menu.rebuild_pending(), "Up picks the saved track and a rebuild is due")
 		_check(drive().menu_ui.visible, "the track step still shows")
 	)
 	_queue(150, func() -> void:
@@ -182,9 +183,12 @@ func _initialize() -> void:
 		_check(drive().menu_ui.dialog.is_empty() and UserTracks.list().size() == 3, "Esc cancels")
 		_key(KEY_DELETE)
 	)
-	_queue(3, _key.bind(KEY_ENTER))
 	_queue(3, func() -> void:
-		_check(UserTracks.list().size() == 2 and not FileAccess.file_exists("%s/%s.json" % [dir, eight["id"]]), "Enter deletes it, file and all")
+		_key(KEY_RIGHT)
+		_key(KEY_ENTER)
+	)
+	_queue(3, func() -> void:
+		_check(UserTracks.list().size() == 2 and not FileAccess.file_exists("%s/%s.json" % [dir, eight["id"]]), "moving off Cancel and Enter deletes it, file and all")
 		_check(drive().menu.track_id() == "circuit", "the selection falls back to the circuit")
 	)
 	_queue(150, func() -> void:

@@ -218,9 +218,12 @@ func _porsche() -> void:
 		_check(_porsche_wheels(car, style) and _porsche_wheels(light, style) and (mesh in meshes) == (style == "stock"),
 				style + " fits both GT3 RS models with their own tyres")
 		meshes.append(mesh)
-		await _key(KEY_DOWN)
+		if style != "stock":
+			await _key(KEY_DOWN)
 	light.free()
-	_check(m.rim_index() == 0 and _porsche_wheels(car, "white"), "the Porsche picker wraps to white")
+	await _key(KEY_UP)
+	await _key(KEY_UP)
+	_check(m.rim_index() == 0 and _porsche_wheels(car, "white"), "Up goes back to white")
 	await _key(KEY_SPACE)
 	await _key(KEY_DOWN)
 	_check(not room.rim_detail and _porsche_wheels(car, "black"), "select Black in the whole-car view")
@@ -320,15 +323,17 @@ func _run() -> void:
 	_check(room.display.rim_style == "disc" and _custom(discs, stock) and discs[0].get_faces() != apex[0].get_faces(),
 			"the Aero Disc has its own geometry and keeps all four stock tyre profiles")
 	_check(pick.get_parent() == fitted and fitted.mesh.has_meta("pick_shape"), "the disc has a baked pick shape")
-	await _key(KEY_DOWN)
+	for i in m.rim_index():
+		await _key(KEY_UP)
 	_check(m.rim_index() == 0 and _wheels(room.display) == stock, "cycling restores the original GLB meshes")
 	_check(pick.get_parent() == wheel and wheel.visible and not fitted.visible, "the picker returns to the visible factory wheel")
 	_check(wheel.basis == basis and wheel.get_active_material(_surface(wheel.mesh, "tyre_wall")) == wet, "restores the original orientation and finish")
-	await _key(KEY_UP)
+	for i in 3:
+		await _key(KEY_DOWN)
 	await _key(KEY_B)
 	await _key(KEY_ESCAPE)
 	_check(Car.Rims.active(room.display.wheels[3]).visible and not room.brakes_visible(), "closing brake detail restores the wheel")
-	_check(not room.rims_open and m.screen == "car" and m.settings().roadster_rims == "disc", "Up wraps and Esc keeps the choice")
+	_check(not room.rims_open and m.screen == "car" and m.settings().roadster_rims == "disc", "Down reaches the last rim and Esc keeps the choice")
 	m.settings().roadster_calipers = "retired"
 	m.settings().roadster_rims = "forge"
 	await _wait()

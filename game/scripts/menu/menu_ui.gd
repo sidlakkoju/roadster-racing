@@ -7,9 +7,15 @@ const LEFT_W := 500.0
 const CARD_W := 440.0
 const BAR_H := 72.0
 const LIST_BOTTOM := 42.0
+## How far the garage's row of cars is above the bottom.
+const CARS_UP := 322.0
 const BRIDGE := Color(0.29, 0.64, 1.0)
 const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
+
+## Left and Right change these.
+const VALUES := ["car", "paint", "calipers", "ai_level", "opponents", "laps", "lighting"]
+const ROW_TITLES := {"ai_level": "AI level", "opponents": "Opponents", "laps": "Laps", "lighting": "Lighting"}
 
 # One square per style in Car.Rims order. The Roadster starts with two
 # brake layers so its thumbnails can follow the selected caliper paint.
@@ -23,7 +29,14 @@ static var _circuit_km := 0.0
 static var _thumbs := {}
 
 var drive: DriveScene
-var focus := 0
+## What the arrows are on: a spot in lanes(), or the "manage" button of a drawn track.
+var focus := "car":
+	get:
+		return _focus.get(place(), "")
+	set(value):
+		_focus[place()] = value
+var _focus := {}
+var _lane_spot := {}
 ## The mode the arrows are on. Enter picks it, because the choice decides which rows follow.
 var mode_focus := ""
 var _mode_seen := ""
@@ -64,70 +77,224 @@ func menu() -> FrontEnd:
 	return drive.menu
 
 
-func rows() -> Array:
-	return rows_for(menu().screen)
+## Where the focus is kept: the screen, or what covers it.
+func place() -> String:
+	if phone_open:
+		return "phone"
+	if drive.showroom.rims_open:
+		return "rims"
+	return "lineup" if drive.showroom.lineup else menu().screen
 
 
-func rows_for(screen: String) -> Array:
-	match screen:
+## What the arrows can reach, in lanes from top to bottom as on the screen, each from left
+## to right. A list that runs down the screen is one spot: Up and Down go through it first.
+func lanes() -> Array:
+	var top := ["gear"] if drive.receiver.local else ["phone", "gear"]
+	var roadster := menu().car_def().id == "roadster"
+	match place():
+		"phone":
+			var out := drive.players.phones().map(func(p: LocalPlayer) -> Array: return ["disconnect:%d" % p.index])
+			if drive.players.can_add():
+				# As drawn: above Disconnect for one phone, below the list for more.
+				out.insert(0 if _single_phone() else out.size(), ["add"])
+			return out
+		"rims":
+			return [["rims"], ["calipers"], ["done", "brakes", "view"]] if roadster else [["rims"], ["done", "view"]]
+		"lineup":
+			return [top, ["car"], ["lineup"]]
 		"car":
-			# From top to bottom, as on the screen.
-			return ["paint", "car"]
+			var buttons := ["lineup", "tune", "next"]
+			if not menu().rim_options().is_empty():
+				buttons.insert(1, "wheels")
+			return [top, ["car"], ["paint"], buttons]
 		"track":
-			return ["track", "draw"]
+			return [top, ["track"], ["draw"], ["next"]]
 		"mode":
-			if menu().mode() == "race":
-				return ["mode", "ai_level", "opponents", "laps", "lighting"]
-			return ["mode", "lighting"]
+			var race := [["ai_level"], ["opponents"], ["laps"]] if menu().mode() == "race" else []
+			return [top, ["mode"]] + race + [["lighting"], ["next"]]
 	return []
 
 
-## Where Up and Down stop, from top to bottom: each entry of a vertical list, then the
-## single rows. Each is [row, entry].
-func stops() -> Array:
-	var out := []
-	for row_key: String in rows():
-		match row_key:
-			"track":
-				for id: String in TrackCatalog.ids():
-					out.append([row_key, id])
-			"mode":
-				for mode: String in FrontEnd.MODE_NAMES:
-					if mode in menu().modes():
-						out.append([row_key, mode])
-			_:
-				out.append([row_key, ""])
-	return out
+## The columns beside a list: where an arrow goes that the lanes don't say.
+func _beside(dir: String) -> String:
+	var drawn := TrackCatalog.is_drawn(menu().track_id())
+	match place() + ":" + focus + ":" + dir:
+		"track:track:right":
+			return "manage" if drawn else "next"
+		"track:manage:left":
+			return "track"
+		"track:next:left":
+			return "draw"
+		"track:manage:down", "track:draw:right", "mode:mode:right":
+			return "next"
+		"track:manage:up":
+			return "gear"
+		"track:next:up":
+			return "manage" if drawn else "draw"
+		"mode:next:left":
+			return "mode"
+	return ""
 
 
-func _move(dir: int) -> void:
-	# The line-up is one row of cars, and hides the paint.
-	if drive.showroom.lineup:
+## The rows can change under the focus: another car, mode, track or phone.
+func _keep_focus() -> void:
+	if focus == "manage" and place() == "track" and TrackCatalog.is_drawn(menu().track_id()):
 		return
-	var row_key: String = rows()[focus]
-	var list := stops()
-	var at := list.find([row_key, {"track": menu().track_id(), "mode": mode_focus}.get(row_key, "")])
-	var to: Array = list[posmod(at + dir, list.size())]
-	focus = rows().find(to[0])
-	if to[0] == "track" and to[1] != menu().track_id():
-		menu().set_value("track", to[1])
-	elif to[0] == "mode":
-		mode_focus = to[1]
+	for lane: Array in lanes():
+		if focus in lane:
+			return
+	match place():
+		"phone":
+			# Never start on Disconnect. With nothing else, Select closes the card.
+			focus = "add" if drive.players.can_add() else ""
+		"lineup":
+			focus = "car"
+		_:
+			focus = place()
 
 
-## Left and Right change the value of a row. A vertical list has none.
-func _adjust(dir: int) -> void:
-	var row_key: String = rows()[focus]
-	if not row_key in ["track", "draw", "mode"]:
-		_change(row_key, dir)
+func _go(dir: String) -> void:
+	_keep_focus()
+	var to := _beside(dir)
+	if to != "":
+		focus = to
+		return
+	var dy := int(dir == "down") - int(dir == "up")
+	var dx := int(dir == "right") - int(dir == "left")
+	if dy != 0 and _step_list(dy):
+		return
+	if dx != 0 and focus in VALUES:
+		_change(focus, dx)
+		return
+	var list := lanes()
+	var at := -1
+	for i in list.size():
+		if focus in list[i]:
+			at = i
+	if dx != 0:
+		if at >= 0:
+			focus = list[at][clampi((list[at] as Array).find(focus) + dx, 0, list[at].size() - 1)]
+			_lane_spot[str(list[at])] = focus
+	elif at + dy >= 0 and at + dy < list.size():
+		var lane: Array = list[at + dy]
+		focus = _lane_spot.get(str(lane), "gear" if "gear" in lane else lane[0])
+		if focus == "track":
+			_sel_seen = "" # Scroll back to it.
 
 
-func _first_row() -> int:
-	return maxi(rows().find("car"), 0)
+## True while a vertical list has another entry that way.
+func _step_list(dy: int) -> bool:
+	match focus:
+		"track":
+			var ids := TrackCatalog.ids()
+			var i := ids.find(menu().track_id()) + dy
+			if i >= 0 and i < ids.size():
+				menu().set_value("track", ids[i])
+				return true
+		"mode":
+			var modes := FrontEnd.MODE_NAMES.keys().filter(func(m: String) -> bool: return m in menu().modes())
+			var i := modes.find(mode_focus) + dy
+			if i >= 0 and i < modes.size():
+				mode_focus = modes[i]
+				return true
+		"rims":
+			var i := menu().rim_index() + dy
+			if i >= 0 and i < menu().rim_options().size():
+				_change("rims", dy)
+				return true
+	return false
+
+
+## Enter, or the phone's Select. On a choice it confirms it and never does more than go on
+## to the next step.
+func _select() -> void:
+	_keep_focus()
+	springs.kick("press:" + _focus_key(), 0.9)
+	match focus:
+		"phone":
+			if drive.players.phones().is_empty():
+				_toggle_pairing()
+			else:
+				_toggle_phone()
+		"gear":
+			_open_settings()
+		"add":
+			_add_player()
+		"":
+			phone_open = false
+		"car":
+			if drive.showroom.lineup:
+				drive.showroom.lineup = false
+				focus = "car"
+			else:
+				menu().next()
+		"mode":
+			if _mode_pending():
+				_pick("mode", mode_focus)
+			else:
+				menu().next()
+		"paint", "ai_level", "opponents", "laps", "lighting":
+			focus = "next"
+		"rims", "calipers", "done":
+			_close_rims()
+		"brakes":
+			_toggle_brakes()
+		"view":
+			_toggle_rim_view()
+		"lineup":
+			_toggle_lineup()
+		"wheels":
+			_open_rims()
+		"tune":
+			_tune()
+		"draw":
+			open_draw()
+		"manage":
+			open_dialog("manage", menu().track_id())
+		"track", "next":
+			menu().next()
+		_:
+			_disconnect_phone(int(focus.get_slice(":", 1)))
+
+
+func _back() -> void:
+	if phone_open:
+		phone_open = false
+	elif drive.showroom.rims_open:
+		_close_rims()
+	elif drive.showroom.lineup:
+		drive.showroom.lineup = false
+	else:
+		menu().back()
+
+
+## The key of the focused control's hit().
+func _focus_key() -> String:
+	var m := menu()
+	match focus:
+		"phone":
+			return "pair" if drive.players.phones().is_empty() else "phone"
+		"car":
+			return ("tag:%d" if drive.showroom.lineup else "car_list:%d") % m.car_index()
+		"paint":
+			return "paint:%d" % m.paint_index()
+		"rims":
+			return "rims:%d" % m.rim_index()
+		"calipers":
+			return "calipers:%d" % m.caliper_index()
+		"view":
+			return "rim_view"
+		"track":
+			return "track:" + m.track_id()
+		"mode":
+			return "mode_list:%d" % FrontEnd.MODE_NAMES.keys().find(mode_focus)
+		"ai_level", "opponents", "laps", "lighting":
+			return "row:" + String(ROW_TITLES[focus])
+	return focus
 
 
 func _mode_pending() -> bool:
-	return menu().screen == "mode" and rows()[focus] == "mode" and mode_focus != menu().mode()
+	return menu().screen == "mode" and focus == "mode" and mode_focus != menu().mode()
 
 
 func _update(delta: float) -> void:
@@ -139,7 +306,7 @@ func _update(delta: float) -> void:
 	if menu().screen != _screen_seen:
 		var from := _screen_seen
 		_screen_seen = menu().screen
-		focus = rows().find("draw") if from == FrontEnd.DRAW else _first_row()
+		focus = "draw" if from == FrontEnd.DRAW else _screen_seen
 		_mode_seen = ""
 		close_dialog()
 	if menu().mode() != _mode_seen:
@@ -149,7 +316,7 @@ func _update(delta: float) -> void:
 		_name_edit.visible = visible and dialog.get("kind", "") == "rename"
 		if _name_edit.visible:
 			_place_name_edit()
-	focus = clampi(focus, 0, maxi(rows().size() - 1, 0))
+	_keep_focus()
 	var phones := drive.players.phones().size()
 	if pair_open and (not drive.players.can_add() if adding else phones > 0):
 		pair_open = false
@@ -179,6 +346,7 @@ func _toggle_phone() -> void:
 	phone_open = not phone_open
 	if phone_open:
 		pair_open = false
+		focus = "add" if drive.players.can_add() else ""
 
 
 func _add_player() -> void:
@@ -210,11 +378,9 @@ func _change(key: String, dir: int) -> void:
 
 
 func _pick(key: String, value: Variant) -> void:
-	var list := rows()
 	if key == "car":
 		drive.showroom.lineup = false
-	if list.has(key):
-		focus = list.find(key)
+	focus = key
 	if key == "car" and not CarCatalog.available(int(value)):
 		toast("%s is coming soon" % CarCatalog.get_car(int(value)).name_shown())
 		return
@@ -240,8 +406,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if menu().rebuilding():
 		get_viewport().set_input_as_handled()
 		return
+	_keys_used = true
+	get_viewport().set_input_as_handled()
+	var code := key.physical_keycode
+	var again := key.is_echo()
 	if not dialog.is_empty():
-		match key.physical_keycode:
+		match code:
 			KEY_ESCAPE:
 				close_dialog()
 			KEY_LEFT:
@@ -249,105 +419,71 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_RIGHT:
 				dialog_focus = mini(dialog_focus + 1, dialog_actions().size() - 1)
 			KEY_ENTER, KEY_KP_ENTER:
-				if not key.is_echo():
+				if not again:
 					(dialog_actions()[dialog_focus] as Callable).call()
-		get_viewport().set_input_as_handled()
 		return
-	if phone_open and key.physical_keycode == KEY_ESCAPE:
-		phone_open = false
-		get_viewport().set_input_as_handled()
-		return
-	if pair_open and key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_W, KEY_A, KEY_S, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
-		if key.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE] and not key.is_echo():
+	if pair_open and code in [KEY_ESCAPE, KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_W, KEY_A, KEY_S, KEY_D, KEY_R, KEY_F2, KEY_DELETE, KEY_X]:
+		if code in [KEY_ESCAPE, KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER] and not again:
 			pair_open = false
-		get_viewport().set_input_as_handled()
 		return
-	if menu().screen == "car":
-		if drive.showroom.rims_open:
-			match key.physical_keycode:
-				KEY_UP, KEY_W:
-					_change("rims", -1)
-				KEY_DOWN, KEY_S:
-					_change("rims", 1)
-				# The strip of caliper colours, on the car that has one.
-				KEY_LEFT, KEY_A:
-					_change("calipers", -1)
-				KEY_RIGHT, KEY_D:
-					_change("calipers", 1)
-				KEY_ESCAPE, KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_R:
-					if not key.is_echo():
-						_close_rims()
-				KEY_SPACE:
-					if not key.is_echo():
-						_toggle_rim_view()
-				KEY_B:
-					if not key.is_echo() and menu().car_def().id == "roadster":
-						_toggle_brakes()
-				KEY_C:
-					_change("calipers", -1 if key.shift_pressed else 1)
-				KEY_L:
-					if not key.is_echo():
-						_change("lighting", 1)
-			get_viewport().set_input_as_handled()
-			return
-		if key.physical_keycode == KEY_R and not drive.showroom.lineup and not menu().rim_options().is_empty():
-			if not key.is_echo():
-				_open_rims()
-			get_viewport().set_input_as_handled()
-			return
-		if key.physical_keycode == KEY_G:
-			_toggle_lineup()
-			get_viewport().set_input_as_handled()
-			return
-		if key.physical_keycode == KEY_T:
-			_tune()
-			get_viewport().set_input_as_handled()
-			return
-		if drive.showroom.lineup and key.physical_keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_BACKSPACE]:
-			drive.showroom.lineup = false
-			get_viewport().set_input_as_handled()
-			return
-	var list := rows()
-	if menu().screen == "track":
-		var picked := menu().track_id()
-		match key.physical_keycode:
-			KEY_R, KEY_F2, KEY_DELETE, KEY_X:
-				if TrackCatalog.is_drawn(picked) and not key.is_echo():
-					open_dialog("rename" if key.physical_keycode in [KEY_R, KEY_F2] else "delete", picked)
-				get_viewport().set_input_as_handled()
-				return
-			KEY_ENTER, KEY_KP_ENTER:
-				if list[focus] == "draw":
-					if not key.is_echo():
-						open_draw()
-					get_viewport().set_input_as_handled()
-					return
-	match key.physical_keycode:
+	match code:
 		KEY_UP, KEY_W:
-			_move(-1)
+			_go("up")
+			return
 		KEY_DOWN, KEY_S:
-			_move(1)
+			_go("down")
+			return
 		KEY_LEFT, KEY_A:
-			_adjust(-1)
+			_go("left")
+			return
 		KEY_RIGHT, KEY_D:
-			_adjust(1)
-		KEY_L:
-			if not key.is_echo():
-				_change("lighting", 1)
+			_go("right")
+			return
 		KEY_ENTER, KEY_KP_ENTER:
-			if key.is_echo():
-				pass
-			elif _mode_pending():
-				_pick("mode", mode_focus)
-			else:
-				menu().next()
+			if not again:
+				_select()
+			return
 		KEY_ESCAPE, KEY_BACKSPACE:
-			if not key.is_echo():
-				menu().back()
+			if not again:
+				_back()
+			return
+	# The rest are shortcuts, once a press.
+	if again or phone_open:
+		return
+	if drive.showroom.rims_open:
+		match code:
+			KEY_R:
+				_close_rims()
+			KEY_SPACE:
+				_toggle_rim_view()
+			KEY_B:
+				if menu().car_def().id == "roadster":
+					_toggle_brakes()
+			KEY_C:
+				_change("calipers", -1 if key.shift_pressed else 1)
+			KEY_L:
+				_change("lighting", 1)
+		return
+	match code:
+		KEY_L:
+			_change("lighting", 1)
 		KEY_TAB:
-			if not key.is_echo():
-				drive.settings_panel.open()
-	get_viewport().set_input_as_handled()
+			drive.settings_panel.open()
+	match menu().screen:
+		"car":
+			match code:
+				KEY_R:
+					if not drive.showroom.lineup and not menu().rim_options().is_empty():
+						_open_rims()
+				KEY_G:
+					_toggle_lineup()
+				KEY_T:
+					_tune()
+		"track":
+			if code in [KEY_R, KEY_F2]:
+				open_dialog("rename", menu().track_id())
+			elif code in [KEY_DELETE, KEY_X]:
+				open_dialog("delete", menu().track_id())
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -405,6 +541,7 @@ func _draw() -> void:
 	_vignette()
 	if drive.showroom.rims_open:
 		_rim_picker()
+		focus_ring(_focus_key(), place())
 		return
 	_under = 1.0 - 0.88 * spring("dialog_dim", 0.0 if dialog.is_empty() else 1.0, 18.0, 0.9)
 	var chrome := spring("chrome", 1.0, 10.0, 0.9) * _under
@@ -431,9 +568,13 @@ func _draw() -> void:
 		layer(pair_presence, Vector2.ZERO, 1.0, Vector2.ZERO, pair_open)
 		button(Rect2(card.position.x, card.end.y + 14, 160, 50), "Done", _toggle_pairing)
 		end_layer()
+	if not phone_open and dialog.is_empty() and not pair_open:
+		focus_ring(_focus_key(), place())
 	_building_card()
 	_toast_pill()
 	_phone_card()
+	if phone_open:
+		focus_ring(_focus_key(), place())
 	if not dialog.is_empty():
 		_dialog()
 
@@ -459,7 +600,7 @@ func _enter(p: float, pivot: Vector2, live: bool) -> void:
 
 
 func _caption(pos: Vector2, title: String, row_key: String, screen: String) -> void:
-	var focused := rows_for(screen).find(row_key) == focus and screen == menu().screen
+	var focused := focus == row_key and screen == menu().screen
 	var f := spring("cap:%s:%s" % [screen, row_key], 1.0 if focused else 0.0, 18.0, 0.8)
 	if f > 0.01:
 		draw_circle(pos + Vector2(3, -6), 3.5 * f, a(TEXT, f), true, -1.0, true)
@@ -468,7 +609,7 @@ func _caption(pos: Vector2, title: String, row_key: String, screen: String) -> v
 
 func _toggle_lineup() -> void:
 	drive.showroom.lineup = not drive.showroom.lineup
-	focus = _first_row()
+	focus = "car" if drive.showroom.lineup else "lineup"
 	pair_open = false
 
 
@@ -492,15 +633,19 @@ func _car_step(p: float, live: bool) -> void:
 		_lineup_choices()
 	else:
 		_poster(def)
-		var paint_end := _paints(def)
+		_cars()
+		_paints(def)
 		if not m.rim_options().is_empty():
-			_rim_button(paint_end)
+			_rim_button()
 	_car_bar(wide)
 
 
 func _open_rims() -> void:
 	pair_open = false
+	focus = "wheels"
 	drive.showroom.show_rims(true)
+	focus = "rims"
+	_lane_spot.clear()
 
 
 func _close_rims() -> void:
@@ -518,18 +663,19 @@ func _toggle_brakes() -> void:
 	room.show_brakes(not room.brakes_visible())
 
 
-func _rim_button(paint_end: float) -> void:
+func _rim_button() -> void:
 	var roadster := menu().car_def().id == "roadster"
 	var i := menu().rim_index()
-	var r := Rect2(paint_end + 32, size.y - 238, 284 if roadster else 160, 58)
-	var over := hit(r, _open_rims, "rims")
-	pill(r, Color("#37383c") if over else INK)
-	_rim_icon(r.position + Vector2(32, 29), 26, i)
-	heading(r.position + Vector2(64, 38), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 21)
+	var r := Rect2(MARGIN + 192, size.y - 120, 300 if roadster else 230, 72)
+	var over := hit(r, _open_rims, "wheels")
+	var rr := _scaled(r, press("wheels"))
+	pill(rr, Color("#37383c") if over else INK)
+	_rim_icon(rr.position + Vector2(38, 36), 29, i)
+	heading(rr.position + Vector2(78, 34), "RIMS + BRAKES ↗" if roadster else "RIMS ↗", 21)
 	var finish: String = menu().rim_options().values()[i][0]
 	if roadster:
 		finish += " / " + Car.Brakes.IDS[menu().caliper_index()]
-	Graphite.over_scene(self, r.position + Vector2(0, 86), finish.to_upper(), Graphite.title(750), 19, a(TEXT))
+	caps(rr.position + Vector2(78, 57), finish, Graphite.SOFT, 14)
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
@@ -575,11 +721,11 @@ func _rim_picker() -> void:
 		_caliper_swatches(top + options.size() * pitch + 8, w)
 		var brakes := "FIT WHEEL" if drive.showroom.brakes_visible() else "BRAKES"
 		button(Rect2(size.x - MARGIN - 472, y, 214, 72), brakes, _toggle_brakes, false, true, "brakes")
-	button(Rect2(MARGIN, y, 207, 72), "Done", _close_rims, true)
+	button(Rect2(MARGIN, y, 207, 72), "Done", _close_rims, true, true, "done")
 	var view := "WHOLE CAR" if drive.showroom.rim_detail else "CLOSE-UP"
 	button(Rect2(size.x - MARGIN - 246, y, 246, 72), view, _toggle_rim_view, false, true, "rim_view")
 	if not touch_ui() and size.x >= 1260:
-		var keys := "↑↓ Rims    ←→ Color    B Brakes    Space View    L Light" if roadster else "↑↓ Rims    Space View    L Light"
+		var keys := "B Brakes    C Color    Space View    L Light" if roadster else "Space View    L Light"
 		caps(Vector2(MARGIN + 247, y + 44), keys, TEXT, 16)
 
 
@@ -613,20 +759,31 @@ func _poster(def: CarDefinition) -> void:
 	Graphite.over_scene(self, Vector2(-1, 118 + fs * 0.72), power, Graphite.title(680), 32, a(TEXT))
 	draw_set_transform_matrix(_xf)
 	var specs := "%s   /   %s  %s" % [stats.weight, CarStats.zero_label(), stats.zero_100]
-	# On wide phones keep the stats close to the swatches, below the next grid box.
+	# On wide phones keep the stats close to the cars, below the next grid box.
 	var gap := lerpf(12.0, 38.0, smoothstep(760.0, 900.0, size.y))
-	Graphite.over_scene(self, Vector2(MARGIN, size.y - 238.0 - gap), specs.to_upper(), Graphite.title(680), 23, a(TEXT))
+	Graphite.over_scene(self, Vector2(MARGIN, size.y - CARS_UP - gap), specs.to_upper(), Graphite.title(680), 23, a(TEXT))
 
 
-func _paints(def: CarDefinition) -> float:
+## The rows are cars, then paints, then the buttons, so Left and Right never change the
+## car or its paint on the way to a button.
+func _cars() -> void:
+	var count := CarCatalog.LINEUP.size()
+	var cell := minf(212.0, (size.x * 0.42 - MARGIN) / count)
+	for slot in count:
+		var i := CarCatalog.LINEUP[slot]
+		var on := i == menu().car_index()
+		var r := Rect2(MARGIN + cell * slot, size.y - CARS_UP, cell, 60)
+		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)
+		var bg := TEXT if on else (Color("#333438") if over else INK)
+		stamp(r, "%02d   %s" % [slot + 1, _model(CarCatalog.get_car(i))], 26, bg, INK if on else TEXT)
+
+
+func _paints(def: CarDefinition) -> void:
 	var y := size.y - 238.0
-	# Keep the Porsche's twelve swatches and Rims button clear of the rear tyre.
-	var width := size.x * 0.42 - 180.0 if def.id == "gt3rs" else size.x * 0.39
-	var sw := minf(53.0, (width - MARGIN) / maxi(1, def.paints.size()))
+	var sw := minf(53.0, (size.x * 0.39 - MARGIN) / maxi(1, def.paints.size()))
 	var pi := menu().paint_index()
-	var r := Rect2(MARGIN, y, sw * def.paints.size(), 58)
 	for i in def.paints.size():
-		var cell := Rect2(MARGIN + i * sw, y, sw, r.size.y)
+		var cell := Rect2(MARGIN + i * sw, y, sw, 58)
 		var over := hit(cell.grow_individual(0, 6, 0, 6), _pick.bind("paint", i), "paint:%d" % i)
 		var border := 2.0 if sw < 38.0 else 3.0
 		var chip := cell.grow(-1.0 - border)
@@ -634,11 +791,7 @@ func _paints(def: CarDefinition) -> float:
 		if pi == i:
 			pill(chip.grow(-border), INK)
 		pill(chip.grow(-2.0 * border if pi == i else -1), def.paints[i])
-	Graphite.over_scene(self, Vector2(MARGIN, y + 86), def.paint_name(pi).to_upper(), Graphite.title(750), 19, a(TEXT))
-	if menu().screen == "car" and rows()[focus] == "paint" and not drive.receiver.connected:
-		pill(Rect2(MARGIN, y - 10, r.size.x, 4), TEXT)
-	_pad_ring("car", "paint", r)
-	return r.end.x
+	Graphite.over_scene(self, Vector2(MARGIN, y + 95), def.paint_name(pi).to_upper(), Graphite.title(750), 19, a(TEXT))
 
 
 func _lineup_choices() -> void:
@@ -675,23 +828,11 @@ func _lineup_choices() -> void:
 
 func _car_bar(wide: bool) -> void:
 	var y := size.y - 120.0
-	var x := MARGIN
-	var cell := minf(262.0, (size.x - 2.0 * MARGIN - 710.0) / CarCatalog.LINEUP.size())
-	var grid := Rect2(x, y, 178, 72)
+	var grid := Rect2(MARGIN, y, 178, 72)
 	var hover_grid := hit(grid, _toggle_lineup, "lineup")
 	stamp(grid, "CLOSE" if wide else "LINEUP", 26, Color("#37383c") if hover_grid else INK, TEXT)
-	x = grid.end.x + 14.0
 	if wide:
 		return
-	for slot in CarCatalog.LINEUP.size():
-		var i := CarCatalog.LINEUP[slot]
-		var on := i == menu().car_index()
-		var r := Rect2(x + cell * slot, y, cell, 72)
-		var over := hit(r, _pick.bind("car", i), "car_list:%d" % i)
-		var bg := TEXT if on else (Color("#333438") if over else INK)
-		var title := "%02d   %s" % [slot + 1, _model(CarCatalog.get_car(i))]
-		stamp(r, title, 28, bg, INK if on else TEXT)
-	_pad_ring("car", "car", Rect2(x, y, cell * CarCatalog.LINEUP.size(), 72))
 	var tune := Rect2(size.x - MARGIN - 484, y, 202, 72)
 	var over_tune := hit(tune, _tune, "tune")
 	stamp(tune, "TUNE ↗", 32, Color("#37383c") if over_tune else INK, TEXT)
@@ -729,7 +870,6 @@ func _track_step(p: float, live: bool) -> void:
 		var pa := _clip_alpha(sel_y, clip)
 		if pa > 0.0:
 			pill(Rect2(Vector2(x + PAD, sel_y), Vector2(lw, ROW_H)), Color(TEXT, pa))
-			_pad_ring("track", "track", Rect2(Vector2(x + PAD, sel_y), Vector2(lw, ROW_H)))
 	var saved_fade := _fade
 	for i in ids.size():
 		var ry := y0 + i * ROW_PITCH - scroll
@@ -753,8 +893,7 @@ func _track_step(p: float, live: bool) -> void:
 		row(r, TrackCatalog.display_name(ids[i]).to_upper(), _track_short(ids[i]), on, true, tag_col, th.size.x + 10.0)
 	_fade = saved_fade
 	var dy := y0 + shown * ROW_PITCH - ROW_PITCH + ROW_H + 14.0
-	_draw_entry(Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)), rows_for("track").find("draw") == focus and live)
-	_pad_ring("track", "draw", Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)))
+	_draw_entry(Rect2(Vector2(x + PAD, dy), Vector2(lw, 52.0)), focus == "draw" and live)
 	_track_card(p, live)
 
 
@@ -824,7 +963,7 @@ func _draw_entry(r: Rect2, focused: bool) -> void:
 
 
 func open_draw() -> void:
-	focus = rows().find("draw")
+	focus = "draw"
 	menu().set_screen(FrontEnd.DRAW)
 
 
@@ -955,7 +1094,7 @@ func _mode_step(p: float, live: bool) -> void:
 	var x := MARGIN
 	var w := LEFT_W
 	var top := TOP
-	var keys := rows_for("mode")
+	var keys: Array = ["mode", "ai_level", "opponents", "laps", "lighting"] if m.mode() == "race" else ["mode", "lighting"]
 	var steppers := keys.size() - 1
 	var names: Array = FrontEnd.MODE_NAMES.keys()
 	var h := PAD + 40.0 + names.size() * ROW_PITCH + 26.0 + steppers * ROW_PITCH + PAD - 5.0
@@ -968,10 +1107,9 @@ func _mode_step(p: float, live: bool) -> void:
 		var tag: String = MODE_TAGS[mode] if ok else ("Playground only" if mode == "topspeed" else "Circuit only")
 		items.append([String(FrontEnd.MODE_NAMES[mode]).to_upper(), tag.to_upper(), ok])
 	var y := select_list("mode_list", x + PAD, top + PAD + 40.0, w - PAD * 2.0, items, names.find(m.mode()), func(i: int) -> void: _pick("mode", names[i]))
-	_pad_ring("mode", "mode", Rect2(x + PAD, top + PAD + 40.0 + names.find(mode_focus) * ROW_PITCH, w - PAD * 2.0, ROW_H), _mode_pending())
 	draw_line(Vector2(x + PAD + 10, y + 8.0), Vector2(x + w - PAD - 10, y + 8.0), a(Color(1, 1, 1, 0.1)), 1.0)
 	y += 21.0
-	var fi := focus - 1 if live else -1
+	var fi := keys.find(focus) - 1 if live else -1
 	var fy := spring("setup_focus", y + maxi(fi, 0) * ROW_PITCH, PILL_W, PILL_Z)
 	var fa := spring("setup_focus_a", 1.0 if fi >= 0 else 0.0, 18.0, 0.9)
 	if fa > 0.01:
@@ -979,22 +1117,16 @@ func _mode_step(p: float, live: bool) -> void:
 	for k in range(1, keys.size()):
 		var key: String = keys[k]
 		var value := ""
-		var title := ""
 		match key:
 			"ai_level":
-				title = "AI level"
 				value = AiSkill.level_name(s.ai_level)
 			"opponents":
-				title = "Opponents"
 				value = str(int(s.opponents))
 			"laps":
-				title = "Laps"
 				value = str(int(s.laps))
 			"lighting":
-				title = "Lighting"
 				value = String(LIGHT_NAMES[m.lighting_index()])
-		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), title, value, k == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = k)
-		_pad_ring("mode", key, Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)))
+		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), ROW_TITLES[key], value, key == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = key)
 		y += ROW_PITCH
 	_mode_card(p, live)
 
@@ -1054,7 +1186,7 @@ func _bottom_bar() -> void:
 		stamp(next, "TRACK ↗", 40, Color.WHITE if over else TEXT)
 		return
 	if not touch_ui():
-		var hints := ["↑↓ select", "←→ change", "⏎ choose" if _mode_pending() else "⏎ start", "esc back", "⇥ settings"]
+		var hints := ["↑↓ select", "←→ change", "⏎ choose" if _mode_pending() or focus in ROW_TITLES else "⏎ start", "esc back", "⇥ settings"]
 		if m.screen == "track":
 			hints = ["↑↓ select", "⏎ next", "esc back", "⇥ settings"]
 			if TrackCatalog.is_drawn(m.track_id()):
@@ -1108,7 +1240,8 @@ func open_dialog(kind: String, id: String) -> void:
 	if not TrackCatalog.is_drawn(id):
 		return
 	dialog = {"kind": kind, "id": id}
-	dialog_focus = 1
+	# Deleting takes a deliberate move off Cancel.
+	dialog_focus = 0 if kind == "delete" else 1
 	springs.snap("dialog", 0.0)
 	if kind == "rename":
 		if _name_edit == null:
@@ -1134,18 +1267,6 @@ func dialog_actions() -> Array[Callable]:
 	if dialog["kind"] == "manage":
 		return [close_dialog, open_dialog.bind("rename", dialog["id"]), open_dialog.bind("delete", dialog["id"])]
 	return [close_dialog, confirm_dialog]
-
-
-## A ring around the button that Enter or the phone's Select will press.
-func _dialog_ring(i: int, r: Rect2) -> void:
-	if i == dialog_focus and (not touch_ui() or drive.receiver.connected):
-		draw_rect(r.grow(6), a(TEXT), false, 3.0)
-
-
-## From across the room, the phone's d-pad needs a clearer mark than the caption's dot.
-func _pad_ring(screen: String, row_key: String, r: Rect2, always := false) -> void:
-	if (always or drive.receiver.connected) and screen == menu().screen and rows_for(screen).find(row_key) == focus:
-		draw_rect(r.grow(5), a(TEXT), false, 3.0)
 
 
 func confirm_dialog() -> void:
@@ -1193,6 +1314,7 @@ func _dialog() -> void:
 	var rename: bool = dialog["kind"] == "rename"
 	if dialog["kind"] == "manage":
 		_manage_dialog(d, id)
+		focus_ring(["manage_close", "rename", "delete"][dialog_focus], "manage")
 		end_layer()
 		return
 	if rename:
@@ -1203,13 +1325,12 @@ func _dialog() -> void:
 		label(d.position + Vector2(30, 130), "This can't be undone.", 16, Graphite.MUTED, 500, d.size.x - 60)
 	var bw := 176.0
 	var by := d.end.y - 30.0 - 56.0
-	for i in 2:
-		_dialog_ring(i, Rect2(Vector2(d.end.x - 30 - bw * (2 - i) - 12 * (1 - i), by), Vector2(bw, 56)))
 	button(Rect2(Vector2(d.end.x - 30 - bw * 2 - 12, by), Vector2(bw, 56)), "CANCEL", close_dialog, false, true, "cancel")
 	if rename:
 		button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Save", confirm_dialog, true, true, "save")
 	else:
 		warn_button(Rect2(Vector2(d.end.x - 30 - bw, by), Vector2(bw, 56)), "Delete", confirm_dialog, "confirm_delete")
+	focus_ring(["cancel", "save" if rename else "confirm_delete"][dialog_focus], String(dialog["kind"]))
 	end_layer()
 
 
@@ -1219,8 +1340,6 @@ func _manage_dialog(d: Rect2, id: String) -> void:
 	label(d.position + Vector2(30, 98), detail, 16, Graphite.MUTED, 500, d.size.x - 60)
 	var by := d.end.y - 30.0 - 56.0
 	var bw := (d.size.x - 60.0 - 24.0) / 3.0
-	for i in 3:
-		_dialog_ring(i, Rect2(Vector2(d.position.x + 30 + (bw + 12) * i, by), Vector2(bw, 56)))
 	button(Rect2(Vector2(d.position.x + 30, by), Vector2(bw, 56)), "CLOSE", close_dialog, false, true, "manage_close")
 	button(Rect2(Vector2(d.position.x + 30 + bw + 12, by), Vector2(bw, 56)), "RENAME", open_dialog.bind("rename", id), false, true, "rename")
 	warn_button(Rect2(Vector2(d.position.x + 30 + (bw + 12) * 2.0, by), Vector2(bw, 56)), "Delete", open_dialog.bind("delete", id), "delete")

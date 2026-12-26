@@ -36,12 +36,13 @@ func _initialize() -> void:
 	)
 	_queue(3, func() -> void:
 		_check(drive.menu.car_def().id == "roadster", "Right arrow reaches the Roadster")
-		_key(KEY_UP)
+		_key(KEY_DOWN)
 		_key(KEY_RIGHT)
 	)
 	_queue(3, func() -> void:
-		_check(drive.menu.paint_index() == 1, "Up then Right changes the paint, above the cars")
+		_check(drive.menu.paint_index() == 1, "Down then Right changes the paint, below the cars")
 		_key(KEY_LEFT)
+		_key(KEY_UP)
 		_key(KEY_ENTER)
 	)
 	_queue(3, func() -> void:

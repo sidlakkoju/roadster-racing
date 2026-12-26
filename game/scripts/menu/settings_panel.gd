@@ -14,6 +14,8 @@ var focus := 0
 var graphics_panel: MenuDraw
 var _sensitivity_bar := Rect2()
 var _sliding := false
+## The mouse moved or clicked since the last frame. A resting mouse leaves the choice to the keys.
+var _pointed := false
 var _maintenance := ""
 static var _checked_updates := false
 
@@ -143,6 +145,7 @@ func _update(_delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed() or (graphics_panel != null and graphics_panel.visible):
 		return
+	_keys_used = true
 	var key := event as InputEventKey
 	match key.physical_keycode:
 		KEY_UP:
@@ -192,6 +195,7 @@ func _draw() -> void:
 	var on_link := String(items[focus]) in ["display", "tuning", "back"]
 	var link_k := spring("focus_link", 1.0 if on_link else 0.0, 18.0, 0.9)
 	pill(Rect2(Vector2(x, fy), Vector2(w, 54)), Color(1, 1, 1, lerpf(0.09, 1.0, link_k)))
+	ring(Rect2(Vector2(x, fy), Vector2(w, 54)).grow(-5))
 	for i in items.size():
 		var row_key: String = items[i]
 		var rr := Rect2(Vector2(x, y0 + i * pitch), Vector2(w, 54))
@@ -253,6 +257,7 @@ func _draw() -> void:
 	if not touch_ui():
 		var action := "reset" if items[focus] == "steering_sensitivity" else "open"
 		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
+	_pointed = false
 	end_layer()
 
 
@@ -289,6 +294,7 @@ func _slide(p: Vector2, pressed := false) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	_pointed = _pointed or event is InputEventMouse
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_sliding = event.pressed and _sensitivity_bar.grow_individual(18, 0, 18, 0).has_point(event.position)
 		if _sliding:
@@ -312,7 +318,7 @@ func _set_row(j: int, key: String, i: int) -> void:
 
 func _link(r: Rect2, title: String, detail: String, on: float, action: Callable, i: int) -> void:
 	var over := hit(r, action, "link:%s" % title)
-	if over and focus != i:
+	if over and _pointed:
 		focus = i
 	var col := Color(0.9, 0.9, 0.9).lerp(Graphite.INK, on)
 	caps(Vector2(r.position.x + 16, r.get_center().y + 6), title, col, 16)
