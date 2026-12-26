@@ -6,6 +6,7 @@ enum { PRESET, RAYS, DISPLAY, RESOLUTION, VSYNC, LIMIT, COUNTER, UPSCALING, GENE
 const SR := 1
 const FG := 2
 const TITLES := ["Quality", "Ray tracing", "Display mode", "Resolution", "VSync", "Frame limit", "FPS counter", "Upscaling", "Frame generation"]
+const AutoQuality := preload("auto_quality.gd")
 const PITCH := 55.0
 const PANEL := Vector2(1136, 750)
 # How long a race may stay on a level that is too slow while queued shaders compile, in
@@ -15,7 +16,7 @@ const STEP_DOWN_WAIT := 60000
 # Keep the user's choice across track changes without saving to disk.
 static var _show_counter := false
 # Keep the levels Auto has ruled out at this size, or every new track tries them again.
-static var _auto := preload("auto_quality.gd").new()
+static var _auto: AutoQuality
 static var _last_size := Vector2i.ZERO
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
@@ -44,6 +45,8 @@ var _scripted := "--script" in _args or "-s" in _args
 func _init(scene: DriveScene) -> void:
 	super()
 	drive = scene
+	if _auto == null:
+		_auto = AutoQuality.new()
 
 
 func _ready() -> void:
