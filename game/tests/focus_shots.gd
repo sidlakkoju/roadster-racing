@@ -74,9 +74,8 @@ func _run() -> void:
 	d.menu.set_screen("track")
 	await _shot("track_list", "", 60)
 	await _shot("track_dialog", "down down right select right right select", 90)
-	await _shot("track_next", "select right right", 60)
-	d.menu_ui.dialog = {}
-	d.menu.set_value("track", "circuit")
+	DriveScene.current.menu_ui.dialog = {}
+	DriveScene.current.menu.set_value("track", "circuit")
 	for i in 900:
 		await process_frame
 		if not DriveScene.current.menu.rebuild_pending():
@@ -84,6 +83,7 @@ func _run() -> void:
 	_phone()
 	await _wait(30)
 	DriveScene.current.menu.set_screen("mode")
+	await _wait(20)
 	await _shot("mode_marker", "down", 60)
 	await _shot("mode_option", "down down right", 40)
 	await _shot("mode_start", "select", 40)
