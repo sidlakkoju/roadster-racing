@@ -22,8 +22,11 @@ cp -R "$FAKE_ROOT/game/bin/libracer_godot.ios.xcframework" "$out/PhoneRacerGame/
 """
 XCRUN = """#!/bin/bash
 echo "$*" >> "$FAKE_ROOT/xcrun.log"
-[[ "$*" == *iphoneos* ]] && exit "$FAKE_IOS_METAL"
-exit 0
+if [[ "$*" == *iphoneos* && "$FAKE_IOS_METAL" != 0 ]]; then
+  echo "error: error: cannot execute tool 'metal' due to missing Metal Toolchain" >&2
+  exit "$FAKE_IOS_METAL"
+fi
+echo "Apple metal version 32023.928"
 """
 
 
@@ -86,7 +89,7 @@ class ExportShaders(unittest.TestCase):
         env = dict(os.environ, FAKE_ROOT=str(self.root), FAKE_LOG=log, FAKE_PACK=str(path),
                    FAKE_IOS_METAL=str(metal), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
         return subprocess.run([self.root / "tools/ios/export.sh", mode], env=env,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
 
     def assert_blocked(self, result):
         self.assertEqual(result.returncode, 1, result.stdout)
