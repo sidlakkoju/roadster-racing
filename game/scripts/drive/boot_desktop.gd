@@ -10,6 +10,7 @@ extends CanvasLayer
 const DRIVE := "res://scenes/drive.tscn"
 const BAKED_SHADERS := "res://.godot/shader_cache"
 const SAVED_SHADERS := "user://shader_cache"
+const DROPPED_FOR := "user://shader_cache_dropped_for.txt"
 
 var _closing := false
 
@@ -27,7 +28,7 @@ func _ready() -> void:
 	tree.root.close_requested.connect(func() -> void: _closing = true)
 	await RenderingServer.frame_post_draw
 	if OS.has_feature("template") and OS.has_feature("macos"):
-		drop_replaced_shaders(SAVED_SHADERS, BAKED_SHADERS)
+		drop_replaced_shaders_once(SAVED_SHADERS, BAKED_SHADERS, DROPPED_FOR)
 	ResourceLoader.load_threaded_request(DRIVE)
 	while ResourceLoader.load_threaded_get_status(DRIVE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await tree.process_frame
@@ -59,6 +60,29 @@ func _enter(drive: Node) -> void:
 	tree.current_scene = drive
 	if DisplayServer.get_name() == "headless":
 		queue_free()
+
+
+static func drop_replaced_shaders_once(saved: String, baked: String, dropped_for: String) -> int:
+	if not DirAccess.dir_exists_absolute(baked):
+		return 0
+	var shipped := "\n".join(_files(baked)).sha256_text()
+	if FileAccess.file_exists(dropped_for) and FileAccess.get_file_as_string(dropped_for) == shipped:
+		return 0
+	var dropped := drop_replaced_shaders(saved, baked)
+	var file := FileAccess.open(dropped_for, FileAccess.WRITE)
+	if file != null:
+		file.store_string(shipped)
+	return dropped
+
+
+static func _files(folder: String) -> PackedStringArray:
+	var found := PackedStringArray()
+	for file in DirAccess.get_files_at(folder):
+		found.append(folder.path_join(file))
+	for child in DirAccess.get_directories_at(folder):
+		found.append_array(_files(folder.path_join(child)))
+	found.sort()
+	return found
 
 
 static func drop_replaced_shaders(saved: String, baked: String) -> int:

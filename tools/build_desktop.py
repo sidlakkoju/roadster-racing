@@ -310,7 +310,7 @@ def smoke_test():
     if can_bake_shaders():
         total, source = baked_shaders.summary(pack)
         print("Baked shaders:", dict(total), "compiled at runtime:", dict(source), flush=True)
-        if not total["libraries"] or total["source_stages"]:
+        if not total["libraries"] or total["source_stages"] or total["runtime_variants"]:
             sys.exit("The pack's Metal shaders weren't compiled")
         created = session_shaders(SESSION)
         missing = [name for name in created if baked_shaders.FOLDER + name not in pack.by_path]

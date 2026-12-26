@@ -112,11 +112,31 @@ func _check_replaced_shaders() -> void:
 	_check(boot.drop_replaced_shaders(saved, baked) == 1 and not FileAccess.file_exists(saved + "/Scene/a/replaced.cache"), "The next start finishes an interrupted cleanup")
 	_check(FileAccess.file_exists(saved + "/Scene/a/own.cache") and FileAccess.file_exists(saved + "/Other/b/own.cache"), "Other saved shaders stay")
 	_check(FileAccess.file_exists(baked + "/Scene/a/replaced.cache"), "The shipped shaders are untouched")
+	_check_dropped_once(boot, saved, baked)
 	for root_folder in [saved, baked, outside]:
 		for file: String in FILES:
 			DirAccess.remove_absolute(root_folder.path_join(file))
 		for child in ["Scene/a", "Scene/b", "Scene", "Other/b", "Other", ""]:
 			DirAccess.remove_absolute(root_folder.path_join(child))
+
+
+func _check_dropped_once(boot: Script, saved: String, baked: String) -> void:
+	const REPLACED := ["Scene/a/replaced.cache", "Scene/b/replaced.cache"]
+	var marker := "user://boot_test_dropped_for.txt"
+	DirAccess.remove_absolute(marker)
+	for file: String in REPLACED:
+		_write(saved.path_join(file))
+	_check(boot.drop_replaced_shaders_once(saved, "user://boot_test_missing", marker) == 0 and not FileAccess.file_exists(marker), "Without shipped shaders nothing is recorded")
+	_check(boot.drop_replaced_shaders_once(saved, baked, marker) == 2, "The first start drops the replaced shaders")
+	_write(saved.path_join(REPLACED[0]))
+	_check(boot.drop_replaced_shaders_once(saved, baked, marker) == 0 and FileAccess.file_exists(saved.path_join(REPLACED[0])), "A shader this Mac had to compile again stays")
+	_write(baked + "/Scene/a/new.cache")
+	_check(boot.drop_replaced_shaders_once(saved, baked, marker) == 1, "Other shipped shaders start another cleanup")
+	DirAccess.remove_absolute(baked + "/Scene/a/new.cache")
+	DirAccess.remove_absolute(marker)
+	_write(saved.path_join(REPLACED[1]))
+	_check(boot.drop_replaced_shaders_once(saved, baked, marker) == 1 and FileAccess.file_exists(marker), "A cleanup that never finished runs again")
+	DirAccess.remove_absolute(marker)
 
 
 func _write(path: String) -> void:
