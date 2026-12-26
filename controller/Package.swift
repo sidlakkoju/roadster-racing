@@ -7,5 +7,7 @@ let package = Package(
     targets: [
         .target(name: "LinkCore", path: "PhoneRacer/Links/Core"),
         .testTarget(name: "LinkCoreTests", dependencies: ["LinkCore"], path: "Tests/LinkCoreTests"),
+        .target(name: "Screens", path: "PhoneRacer/Screens"),
+        .testTarget(name: "ScreensTests", dependencies: ["Screens"], path: "Tests/ScreensTests"),
     ]
 )
