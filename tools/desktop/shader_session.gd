@@ -13,17 +13,16 @@ func _play() -> void:
 	var drive := DriveScene.current
 	for tier: String in OS.get_environment("CHECK_TIERS").split(",", false):
 		drive.set_graphics(Graphics.ALL_TIERS.find(tier))
-		await _show(tier)
+		drive.race.settings.opponents = 11.0
 		for index in CarCatalog.LINEUP:
+			drive.menu.open("car")
 			drive.menu.set_value("car", index)
 			await _show("%s car %d" % [tier, index])
-		drive.race.settings.opponents = 11.0
-		drive.start_mode("race", "circuit")
-		await _show(tier + " race")
-		drive.camera.set_mode(ChaseCamera.COCKPIT)
-		await _show(tier + " cockpit")
-		drive.menu.open("car")
-		await _show(tier + " menu")
+			drive.start_mode("race", "circuit")
+			await _show("%s race %d" % [tier, index])
+			drive.camera.set_mode(ChaseCamera.COCKPIT)
+			await _show("%s cockpit %d" % [tier, index])
+			drive.camera.set_mode(ChaseCamera.CHASE)
 	print("shader_session: finished")
 	get_tree().quit()
 
