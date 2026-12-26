@@ -131,6 +131,25 @@ You need Python 3.10+, Rust, `zstd`, Godot 4.8 and its export templates, and on 
 
 The exporter imports a fresh copy in `build/desktop-game/` and runs `tools/web/bake_start.gd` there. The pack includes the stock circuit's elevation and terrain, plus collision hulls and shadow meshes for the native car models. Drawn tracks and hulls with modified geometry still build at runtime. Running from source needs no bake.
 
+### Metal shaders in the Mac app
+
+Without precompiled shaders, the first launch on a Mac compiles thousands of them before the garage opens. The Mac export includes them, which needs an Apple silicon Mac and Xcode's Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`). Anywhere else the build warns and leaves them out. In CI it fails.
+
+1. `tools/desktop/bake_materials.gd` runs the game with nothing drawn: the garage, then a race and the cockpit in each car, at Max and at the default graphics level. It saves a copy of every material it meets, because Godot's exporter only compiles shaders for saved materials.
+2. The export compiles them for macOS 14 and later.
+3. `tools/web/reblock_pack.py --shaders` drops the source text stored beside each library.
+4. The build fails if the pack has an uncompiled shader, or lacks one that Godot created in step 1.
+
+Build machines can't draw the game, so also play the packaged game once on a real Mac after changing materials. This fails if it had to compile a shader:
+
+```bash
+python3 tools/build_desktop.py --check-shaders "build/desktop/Roadster Racing.app"
+```
+
+The Intel half of the app draws with Vulkan and ignores these shaders, so its first launch still compiles its own.
+
+### Releases
+
 On `main`, the [Desktop workflow](../.github/workflows/desktop.yml) builds and tests all three systems and updates the [desktop release](https://github.com/sidlakkoju/roadster-racing/releases/tag/desktop). See [releases and Mac signing](../tools/desktop/README.md) and [DLSS](../tools/dlss/README.md).
 
 ## Rain demo

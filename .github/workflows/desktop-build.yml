@@ -142,10 +142,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The ARM runner pool can time out before checkout. The Intel host
-        # builds and verifies both slices of the same universal Mac app.
         os: [ubuntu-22.04, windows-2025, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26-intel' && 'macos-26' || matrix.os }}
     timeout-minutes: 150
     env:
       RACER_PREBUILT_LIBS: 1
@@ -232,6 +230,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tools/web/test_reblock_pack.py
+          python tools/desktop/test_baked_shaders.py
           python tools/desktop/test_publish.py
           python tools/desktop/test_sign_ci.py
           python tools/test_import_cache.py
@@ -247,6 +246,9 @@ jobs:
           path: build/desktop-game/.godot/imported
           key: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-${{ hashFiles('game/**/*.import', 'game/**/*.glb', 'game/**/*.hdr', 'game/**/*.jpg', 'game/**/*.png', 'game/**/*.svg', 'game/**/*.ttf', 'game/**/*.webp') }}
           restore-keys: desktop-imports-${{ matrix.os }}-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
+      - name: Metal compiler
+        if: runner.os == 'macOS'
+        run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Export and smoke-test
         env:
           RACER_IMPORT_CACHE: 1
@@ -273,3 +275,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
+
+  intel:
+    needs: build
+    name: start the Mac app on Intel
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: desktop-macos-26-intel
+      - run: |
+          ditto -x -k Roadster-Racing-macOS.zip app
+          PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 arch -x86_64 "app/Roadster Racing.app/Contents/MacOS/Roadster Racing" \
+            --headless --audio-driver Dummy --log-file "$PWD/start.log" --quit-after 10
+          grep "Godot Engine" start.log
+          ! grep "ERROR:" start.log
