@@ -1,8 +1,4 @@
 extends SceneTree
-## Save one copy of every material the game makes in code, so the exporter can compile
-## their shaders with those of the imported scenes. It only finds saved materials.
-## The list comes from the running game: the garage, each car's cockpit and rain
-## parts (ShaderWarmup) and a race, at the default and Max graphics levels. Nothing loads the file while playing.
 
 const OUT := "res://baked_start/materials.res"
 
@@ -17,8 +13,6 @@ func _initialize() -> void:
 	_bake.call_deferred()
 
 
-## Godot still draws while it has files to upload, and a build machine's GPU may not
-## support the game's renderer. Nothing here needs a picture.
 func _keep_dark(node: Node) -> void:
 	if node is Viewport:
 		RenderingServer.viewport_set_active((node as Viewport).get_viewport_rid(), false)

@@ -1,6 +1,4 @@
 extends Node
-## Plays through the garage, every car, a race and the cockpit, then quits
-## (check_session_shaders in tools/build_desktop.py).
 
 
 func _ready() -> void:
