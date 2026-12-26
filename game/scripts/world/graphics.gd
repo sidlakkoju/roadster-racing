@@ -359,9 +359,6 @@ static var _fit_now := PackedFloat64Array()
 static var _fit_blend := false
 static var _fit_lens := Vector3.ZERO
 
-# WebGL templates omit the RenderingDevice class and its server bindings.
-# Keep references to those types out of the scripts parsed by the browser.
-static var _device_limits: Script = load("res://scripts/world/device_limits.gd") if RenderingServer.has_method(&"get_rendering_device") else null
 static var _rt_capable := _supports_ray_queries()
 static var _preset := _env_tier()
 # Both traced presets use Max as their base quality.
@@ -472,8 +469,27 @@ static func _supports_ray_queries() -> bool:
 		return false
 	if RenderingServer.get_current_rendering_driver_name() != "vulkan":
 		return false
-	return _device_limits != null and _device_limits.supports_ray_queries() \
+	var rd := _rendering_device()
+	return rd != null and rd.has_feature(_device_constant(&"SUPPORTS_RAY_QUERY")) \
+		and rd.has_feature(_device_constant(&"SUPPORTS_BUFFER_DEVICE_ADDRESS")) \
 		and ResourceLoader.exists("res://tools/desktop/rt/effect.gd")
+
+
+## The renderer's RenderingDevice, or null without one. WebGL templates omit that class
+## and its server bindings, so scripts the browser parses can't name them.
+##
+## Don't move this to a script that a static variable load()s. Godot holds its script
+## lock while it sets static variables, and the threaded loader can need that lock on
+## another thread to finish the load(), which freezes the loading screen for good
+## (godotengine/godot#120827).
+static func _rendering_device() -> Object:
+	if not RenderingServer.has_method(&"get_rendering_device"):
+		return null
+	return RenderingServer.call(&"get_rendering_device")
+
+
+static func _device_constant(name: StringName) -> int:
+	return ClassDB.class_get_integer_constant(&"RenderingDevice", name)
 
 
 static func mobile() -> bool:
@@ -729,8 +745,9 @@ static func msaa_mode() -> Viewport.MSAA:
 
 static func _atlas_size(want: int) -> int:
 	var size := want
-	if _device_limits != null:
-		size = _device_limits.limit_texture_size(size)
+	var rd := _rendering_device()
+	if rd != null:
+		size = mini(size, int(rd.limit_get(_device_constant(&"LIMIT_MAX_TEXTURE_SIZE_2D"))))
 	if size > 8192 and int(OS.get_memory_info().get("physical", 0)) < 12 * 1024 * 1024 * 1024:
 		size = 8192
 	return size

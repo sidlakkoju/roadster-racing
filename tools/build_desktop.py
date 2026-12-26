@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import import_cache
+from desktop import check_preloads
 from web.split_pck import Pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,6 +170,7 @@ def smoke_test():
         path = "res://" + file.relative_to(PROJECT).as_posix()
         if path not in pack.by_path or not pack.by_path[path]["size"]:
             sys.exit(f"Missing startup geometry {path}")
+    check_preloads.check(pack, PROJECT)
     checked_headless(exe, "startup", "--audio-driver", "Dummy", "--quit-after", "10", cwd=OUT)
 
 

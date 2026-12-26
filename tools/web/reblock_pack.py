@@ -82,24 +82,33 @@ def codec():
     return zstd.decompress, lambda data: zstd.compress(data, 19)
 
 
-def reblock(blob, unpack, pack, limit=None):
-    """One RSCC file recompressed in blocks of `limit` bytes (None: a single block), or None to keep it."""
+def unblock(blob, unpack=None):
+    """The resource inside one zstd RSCC file."""
     mode, block_size, total = struct.unpack_from("<III", blob, 4)
     if mode != ZSTD:
-        return None
+        raise ValueError("RSCC compression mode %d isn't zstd" % mode)
     # As FileAccessCompressed: one block more than whole blocks, the last maybe empty.
     count = total // block_size + 1
-    if count == 1:
-        return None
     sizes = struct.unpack_from("<%dI" % count, blob, 16)
     start = 16 + 4 * count
     end = start + sum(sizes)
     if blob[end:] != b"RSCC":
         raise ValueError("RSCC block table doesn't match the file")
     # Each block is a zstd frame of its own; zstd decodes the frames back to back.
-    raw = unpack(blob[start:end])
+    raw = (unpack or codec()[0])(blob[start:end])
     if len(raw) != total:
         raise ValueError("RSCC decompressed to %d bytes, expected %d" % (len(raw), total))
+    return raw
+
+
+def reblock(blob, unpack, pack, limit=None):
+    """One RSCC file recompressed in blocks of `limit` bytes (None: a single block), or None to keep it."""
+    mode, block_size, total = struct.unpack_from("<III", blob, 4)
+    if mode != ZSTD:
+        return None
+    if total < block_size:  # already a single block
+        return None
+    raw = unblock(blob, unpack)
     # Godot reads total // size + 1 blocks: one, when the block is larger than the data.
     size = min(limit or total + 1, total + 1)
     blocks = [pack(raw[i:i + size]) for i in range(0, total + 1, size)]
