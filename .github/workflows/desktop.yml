@@ -64,6 +64,14 @@ jobs:
       group: desktop-build-${{ github.ref }}
       cancel-in-progress: true
 
+  build-mac:
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      mac: true
+    concurrency:
+      group: desktop-build-mac-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
   publish:
     needs: build
     if: >-
@@ -83,7 +91,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: desktop-*
+          pattern: desktop-{ubuntu,windows}*
           merge-multiple: true
           path: dist
       - name: Publish Linux and Windows while retaining the current Mac download
@@ -92,7 +100,7 @@ jobs:
         run: bash tools/desktop/publish.sh
 
   notarize:
-    needs: publish
+    needs: build-mac
     if: vars.MACOS_SIGNING_ENABLED == 'true'
     uses: ./.github/workflows/sign-mac.yml
     # Without this the mac-signing environment secrets arrive empty.
