@@ -8,6 +8,9 @@ const FG := 2
 const TITLES := ["Quality", "Ray tracing", "Display mode", "Resolution", "VSync", "Frame limit", "FPS counter", "Upscaling", "Frame generation"]
 const PITCH := 55.0
 const PANEL := Vector2(1136, 750)
+# How long a race may stay on a level that is too slow while queued shaders compile, in
+# ms. Two cores need about 40 s after the first launch. Later the freeze is worth it.
+const STEP_DOWN_WAIT := 60000
 
 # Keep the user's choice across track changes without saving to disk.
 static var _show_counter := false
@@ -26,6 +29,8 @@ var _drawn := 0
 # The level Auto wants, or -1. Changing level freezes the picture for a moment, so a
 # higher one waits for the garage.
 var _wanted := -1
+# When to change to a lower level even if shaders are still compiling.
+var _deadline := 0
 # The empty background task queued behind the shader pipelines, or -1.
 var _marker := -1
 # rt/effect.gd, once Auto prepares a traced level.
@@ -147,7 +152,8 @@ func _update(_delta: float) -> void:
 		_reset_auto()
 	var tier := drive.menu.graphics_index()
 	var lower := _wanted >= 0 and _wanted < tier
-	if _wanted >= 0 and (lower or drive.menu.active) and _level_ready(_wanted) and _pipelines_ready():
+	var late := lower and Time.get_ticks_msec() >= _deadline
+	if _wanted >= 0 and (lower or drive.menu.active) and (late or _level_ready(_wanted) and _pipelines_ready()):
 		_set_level(_wanted)
 		return
 	if lower or drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
@@ -160,6 +166,7 @@ func _update(_delta: float) -> void:
 	_last_frame = _drawn
 	if next != tier:
 		_wanted = next
+		_deadline = Time.get_ticks_msec() + STEP_DOWN_WAIT
 	elif _auto.score > 0:
 		_wanted = -1
 

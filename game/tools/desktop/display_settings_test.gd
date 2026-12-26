@@ -81,6 +81,16 @@ func _run() -> void:
 		if panel._wanted >= 0:
 			await _frames()
 	_check(drive.menu.graphics_index() == 2 and panel._wanted == -1, "the garage raises quality")
+	# A step down waits for queued shaders, but not past its deadline.
+	var queued := WorkerThreadPool.add_task(OS.delay_msec.bind(4000))
+	panel._marker = queued
+	panel._deadline = Time.get_ticks_msec() + 60000
+	panel._wanted = 1
+	await _frames()
+	_check(drive.menu.graphics_index() == 2 and not WorkerThreadPool.is_task_completed(queued), "a lower level waits for queued shaders")
+	panel._deadline = 0
+	await _frames()
+	_check(drive.menu.graphics_index() == 1 and not WorkerThreadPool.is_task_completed(queued), "a lower level stops waiting at its deadline")
 	panel._auto.ceiling = 2
 	var rebuilt: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
 	_check(rebuilt.get("_auto").ceiling == 2, "a new scene keeps the levels Auto ruled out")
