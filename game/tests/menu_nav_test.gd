@@ -3,7 +3,7 @@ extends SceneTree
 ## vertical list, left and right along a row or through a value. The keyboard and the
 ## phone's pad run the same steps.
 
-const KEYS := {"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT, "select": KEY_ENTER, "back": KEY_ESCAPE}
+const KEYS := {"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT, "select": KEY_ENTER, "back": KEY_ESCAPE, "light": KEY_L}
 
 var drive: DriveScene
 var menu: FrontEnd
@@ -164,7 +164,13 @@ func _mode() -> void:
 	await _press("down", modes.size() - 1)
 	_check(_row() == "lighting", "the rows below follow the new mode")
 	menu.set_value("mode", "race")
+	menu.set_value("lighting", 0)
 	await _wait()
+	if by == "keyboard":
+		# tools/web/test_texture_units.mjs reaches night this way.
+		await _press("light", 2)
+		_check(menu.lighting_index() == 2, "L steps the lighting from any row")
+		menu.set_value("lighting", 0)
 
 
 func _dialogs() -> void:
