@@ -90,10 +90,8 @@ async function drive(label) {
 	await next(); // to the track screen
 	await next(); // to the mode screen
 	if (label === 'night') {
-		// The mode screen's second row is the lighting: day, golden hour, night.
-		await page.keyboard.press('ArrowDown');
-		await sleep(300);
-		for (let i = 0; i < 2; i++) { await page.keyboard.press('ArrowRight'); await sleep(400); }
+		// L steps the lighting from any row: day, golden hour, night.
+		for (let i = 0; i < 2; i++) { await page.keyboard.press('l'); await sleep(400); }
 	}
 	await next(); // start
 	await page.waitForFunction(() => window.phoneRacer.menuScreen === '', null, { timeout: 120000 });

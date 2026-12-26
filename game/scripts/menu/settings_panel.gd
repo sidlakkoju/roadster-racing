@@ -96,9 +96,10 @@ func close() -> void:
 func _act(row: String, dir: int) -> void:
 	match row:
 		"display":
-			_sliding = false
-			_sensitivity_bar = Rect2()
-			graphics_panel.open()
+			if dir == 0:
+				_sliding = false
+				_sensitivity_bar = Rect2()
+				graphics_panel.open()
 		"graphics":
 			drive.menu.set_value("graphics", posmod(drive.menu.graphics_index() + dir, Graphics.tier_count()))
 		"lighting":
@@ -153,7 +154,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT:
 			_act(rows()[focus], 1)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_act(rows()[focus], 0 if rows()[focus] in ["steering_sensitivity", "tuning", "maintenance", "back"] else 1)
+			_act(rows()[focus], 0 if rows()[focus] in ["display", "steering_sensitivity", "tuning", "maintenance", "back"] else 1)
 		KEY_ESCAPE, KEY_TAB:
 			# Holding the Tab that opened the panel would close it again.
 			if not key.is_echo():

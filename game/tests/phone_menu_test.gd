@@ -90,7 +90,7 @@ func _initialize() -> void:
 	)
 	_queue(8, func() -> void:
 		_check(nav == "track", "a stale Select cannot skip the track step")
-		_nav("track", "down")
+		_nav("track", "up")
 		_nav("track", "select")
 	)
 	_queue(10, func() -> void:

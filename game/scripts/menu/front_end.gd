@@ -25,6 +25,8 @@ const SAVE_DELAY := 0.6
 const MAX_OPPONENTS := 11
 const MAX_LAPS := 20
 
+## The mode chosen before a track that doesn't have it. It comes back with the next one that does.
+var _other_mode := ""
 var drive: DriveScene
 var screen := ""
 ## Counts on when the scene is rebuilt: the phone ignores a revision it has already passed.
@@ -306,7 +308,11 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			s.track = id
 			if not s.mode in modes():
+				_other_mode = s.mode
 				s.mode = modes()[0]
+			elif _other_mode in modes():
+				s.mode = _other_mode
+				_other_mode = ""
 			if needs_rebuild():
 				_rebuild_in = REBUILD_DELAY
 			else:
@@ -319,6 +325,7 @@ func set_value(key: String, value: Variant) -> bool:
 		"mode":
 			if not String(value) in modes():
 				return false
+			_other_mode = ""
 			s.mode = String(value)
 		"ai_level":
 			s.ai_level = clampf(float(value), 1.0, float(AI_LEVELS.size()))
@@ -626,9 +633,6 @@ func _navigate(msg: Dictionary) -> void:
 	if panel == "pause" and action == "display":
 		drive.open_roadster()
 		return
-	# Every car sits in one row here, and the paint row is hidden.
-	if panel == "lineup":
-		action = {"up": "left", "down": "right"}.get(action, action)
 	if panel == DRAW:
 		if action == "back":
 			drive.track_sketch.back()

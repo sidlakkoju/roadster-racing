@@ -27,7 +27,7 @@ struct ContentView: View {
     @AppStorage("flightControls") private var flightControls: FlightControls = .absolute
     private var stickMode: Bool { flightControls != .imu }
     @GestureState private var stickInput = SIMD2<Float>.zero
-    @State private var rewindHeld = false
+    @State private var rewind = RewindHold()
     @State private var look = LookUI()
     @State private var lookResets = 0
     @State private var moreOpen = false
@@ -40,8 +40,8 @@ struct ContentView: View {
                 DrawView(store: menu, sketch: menu.sketch, haptics: haptics, panelWidth: 0, compact: true)
                     .padding(10)
                     .onDisappear { menu.sketch.begin(name: "") }
-            } else if let panel = game.navigation, (!panel.isEmpty || rewindHeld && game.rewinding), !game.garage {
-                NavigationPad(panel: panel.isEmpty ? "pause" : panel, store: menu, roadster: game.rocket >= 0, link: link, haptics: haptics, onSettings: { showingSettings = true },
+            } else if let panel = rewind.panel(navigation: game.navigation, rewinding: game.rewinding), !panel.isEmpty, !game.garage {
+                NavigationPad(panel: panel, store: menu, roadster: game.rocket >= 0, link: link, haptics: haptics, onSettings: { showingSettings = true },
                               onRewind: setRewinding)
             } else if game.navigation == nil && menu.visible {
                 MenuView(store: menu, tuning: tuning, haptics: haptics) { showingSettings = true }
@@ -353,7 +353,7 @@ struct ContentView: View {
     }
 
     private var topRow: some View {
-        let rewindOn = rewindHeld || game.rewinding
+        let rewindOn = rewind.held || game.rewinding
         return HStack(spacing: 10) {
             Button {
                 link.pressPause()
@@ -949,8 +949,8 @@ struct ContentView: View {
     }
 
     private func setRewinding(_ held: Bool) {
-        let started = held && !rewindHeld
-        rewindHeld = held
+        let started = held && !rewind.held
+        rewind.set(held, navigation: game.navigation)
         link.setRewind(held)
         if started { haptics.tap() }
     }
