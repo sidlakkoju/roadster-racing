@@ -170,8 +170,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if _web != null:
 		_poll_web(delta)
-	var now := Time.get_ticks_usec()
 	_mutex.lock()
+	# Under the lock: a packet that arrived after `now` would have a negative age and
+	# count as a lost phone, which releases every control for a tick.
+	var now := Time.get_ticks_usec()
 	steer_rad = _steer
 	throttle = _throttle
 	brake = _brake

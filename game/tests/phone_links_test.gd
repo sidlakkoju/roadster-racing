@@ -59,6 +59,26 @@ func _replies(from: PacketPeerUDP) -> Array[PackedByteArray]:
 	return got
 
 
+## A tick that has to wait for the lock while a packet is taken in.
+func _packet_during_tick() -> void:
+	var r := PhoneReceiver.new()
+	r._take_input(_packet(1, 0.5, SESSION, 1), "127.0.0.1", 1, Time.get_ticks_usec())
+	var locked := Semaphore.new()
+	var reader := Thread.new()
+	reader.start(func() -> void:
+		r._mutex.lock()
+		locked.post()
+		OS.delay_msec(20)
+		r._take_input(_packet(2, 0.6, SESSION, 1), "127.0.0.1", 1, Time.get_ticks_usec())
+		r._mutex.unlock()
+	)
+	locked.wait()
+	r._physics_process(1.0 / 120)
+	reader.wait_to_finish()
+	_check(r.connected and is_equal_approx(r.throttle, 0.6), "a packet that arrives during a tick keeps the phone connected (age %d us)" % r.last_packet_age_usec)
+	r.free()
+
+
 func _of_type(packets: Array[PackedByteArray], type: int) -> int:
 	return packets.filter(func(p: PackedByteArray) -> bool: return p[3] == type).size()
 
@@ -124,6 +144,8 @@ func _run() -> void:
 			broken.encode_float(at, bad)
 			await _send_quick(usb, broken)
 	_check(receiver.received == count and is_finite(receiver.steer_rad) and is_equal_approx(receiver.throttle, 0.7), "an input that isn't a number is dropped")
+
+	_packet_during_tick()
 
 	receiver._mutex.lock()
 	receiver._latencies = {}
