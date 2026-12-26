@@ -17,6 +17,7 @@ from web.split_pck import Pack
 FOLDER = "res://.godot/shader_cache/"
 SUFFIX = ".metal.cache"
 INVALID = 0xFFFFFFFF
+ZSTD = 1
 
 
 def pad(n):
@@ -57,6 +58,44 @@ def variants(data):
         at += 4
         yield data[at:at + size]
         at += size
+
+
+def shrink_container(data, unpack, pack):
+    """The same container without the source of its compiled stages, which Godot doesn't read."""
+    name, stages = container(data)
+    if not stages:
+        return data
+    head = struct.unpack_from("<30I", data)
+    at = 120 + pad(head[20])
+    for _ in range(head[16]):
+        at += 4 + 88 * struct.unpack_from("<I", data, at)[0]
+    at += 16 * head[8] + 4 * head[19]
+    out = bytearray(data[:at])
+    for _, source, library in stages:
+        stage, packed, flags, size = struct.unpack_from("<4I", data, at)
+        code = data[at + 16:at + 16 + packed]
+        tail = bytearray(data[at + 16 + pad(packed):at + 68 + pad(packed)])
+        at += 68 + pad(packed)
+        if library:
+            if flags:
+                code = unpack(code)
+            if len(code) != source + library:
+                raise ValueError(f"unexpected stage size in {name}")
+            size, flags = library, ZSTD
+            code = pack(code[source:])
+            struct.pack_into("<I", tail, 44, 0)
+        out += struct.pack("<4I", stage, len(code), flags, size) + code + b"\0" * (pad(len(code)) - len(code)) + tail
+    return bytes(out)
+
+
+def shrink(data, unpack, pack):
+    """A cache file with every container shrunk."""
+    out = bytearray(data[:12])
+    for variant in variants(data):
+        if variant:
+            variant = shrink_container(variant, unpack, pack)
+        out += struct.pack("<I", len(variant)) + variant
+    return bytes(out)
 
 
 def summary(pack):

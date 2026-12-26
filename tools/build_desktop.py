@@ -212,7 +212,7 @@ def recompress():
     # Reading a model's dependencies in the garage decompresses its first block, on the
     # main thread. 256 KiB blocks save most of what 1 MiB ones do and add about 0.3 ms
     # to that for the roadster instead of 1.8.
-    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), pack)
+    run(sys.executable, ROOT / "tools/web/reblock_pack.py", "--block-size", str(256 << 10), *(["--shaders"] if MAC else []), pack)
     if MAC:
         # The app's signature covers the pack. Nested code keeps its own.
         run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", PLAYER)

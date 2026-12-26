@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recompresses a pack's compressed resources so the download shrinks.
 
-    reblock_pack.py [--block-size <bytes>] <pack.pck>...   rewrite each pack in place
+    reblock_pack.py [--block-size <bytes>] [--shaders] <pack.pck>...   rewrite each pack in place
 
 Godot saves imported scenes, meshes and fonts as RSCC files: the binary resource
 compressed with zstd in independent 4 KiB blocks. Blocks that small compress
@@ -17,11 +17,15 @@ its dependencies decompresses all of it. --block-size splits larger files into b
 of that many bytes: the desktop packs use 256 KiB (tools/build_desktop.py), the web
 packs a single block (tools/build_web.sh).
 
+--shaders also shrinks the Mac pack's compiled Metal shaders: it drops the source kept
+beside each library, which Godot never reads, and compresses the library at level 19.
+
 Needs the zstd command-line tool or Python 3.14's compression.zstd. Without either
 it fails, except for a local web build, whose packs it leaves as they are.
 """
 import argparse
 import concurrent.futures
+import functools
 import hashlib
 import os
 import shutil
@@ -111,7 +115,21 @@ def reblock(blob, unpack, pack, limit=None):
     return new if len(new) < len(blob) else None
 
 
-def rewrite(path, unpack, pack, limit=None):
+def shrink_shaders(blobs, targets, unpack, pack, pool):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from desktop import baked_shaders
+
+    @functools.lru_cache(maxsize=None)
+    def packed(library):
+        code = pack(library)
+        if unpack(code) != library:
+            raise ValueError("a recompressed shader doesn't decompress to the same bytes")
+        return code
+
+    return pool.map(lambda i: baked_shaders.shrink(blobs[i], unpack, packed), targets)
+
+
+def rewrite(path, unpack, pack, limit=None, shaders=False):
     with open(path, "rb") as f:
         data = f.read()
     file_base, dir_offset, entries = read_pack(data)
@@ -124,6 +142,10 @@ def rewrite(path, unpack, pack, limit=None):
             if new is not None:
                 blobs[i] = new
                 entries[i][3] = hashlib.md5(new).digest()
+        caches = [i for i, e in enumerate(entries) if shaders and e[0].rstrip(b"\0").endswith(b".metal.cache")]
+        for i, new in zip(caches, shrink_shaders(blobs, caches, unpack, pack, pool)):
+            blobs[i] = new
+            entries[i][3] = hashlib.md5(new).digest()
     out = bytearray(data[:file_base])
     for entry, blob in zip(entries, blobs):
         out += b"\0" * (-(len(out) - file_base) % align)
@@ -143,6 +165,7 @@ def rewrite(path, unpack, pack, limit=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--block-size", type=int, metavar="<bytes>")
+    parser.add_argument("--shaders", action="store_true")
     parser.add_argument("packs", nargs="+", metavar="<pack.pck>")
     args = parser.parse_args()
     if args.block_size is not None and args.block_size < 1:
@@ -155,4 +178,4 @@ if __name__ == "__main__":
         print("reblock_pack.py: no zstd tool (or Python 3.14), so the web packs stay as exported", file=sys.stderr)
         sys.exit(0)
     for p in args.packs:
-        rewrite(p, *zstd, limit=args.block_size)
+        rewrite(p, *zstd, limit=args.block_size, shaders=args.shaders)

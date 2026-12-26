@@ -1,8 +1,11 @@
 extends SceneTree
 
 const OUT := "res://baked_start/materials.res"
+const LABELS := "res://baked_start/labels.scn"
 
 var _found := {}
+var _labels := {}
+var _scripts: Array[Script] = []
 
 
 func _initialize() -> void:
@@ -22,6 +25,9 @@ func _keep_dark(node: Node) -> void:
 func _bake() -> void:
 	var drive: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 1
+	for entry: Dictionary in ProjectSettings.get_global_class_list():
+		if ResourceLoader.has_cached(entry["path"]):
+			_scripts.append(load(entry["path"]))
 	print("bake_materials: loaded the scene")
 	root.add_child(drive)
 	current_scene = drive
@@ -41,11 +47,10 @@ func _bake() -> void:
 			drive._warm_up()
 			while drive.warmup != null:
 				await process_frame
-			_walk(ShaderWarmup._kept_materials)
+			_walk()
 			await _settle(drive)
 			print("bake_materials: %s, car %d, %d so far" % [tier, index, _found.size()])
-	for shader: Shader in Graphics._variants.values():
-		_add_shader(shader)
+	_add_shader_files("res://")
 	var list: Array[Material] = []
 	list.assign(_found.values())
 	var data := Resource.new()
@@ -54,7 +59,17 @@ func _bake() -> void:
 		push_error("Cannot save the materials")
 		quit(1)
 		return
-	print("bake_materials: saved %d" % list.size())
+	var holder := Node3D.new()
+	for label: Node in _labels.values():
+		holder.add_child(label)
+		label.owner = holder
+	var labels := PackedScene.new()
+	if labels.pack(holder) != OK or ResourceSaver.save(labels, LABELS) != OK:
+		push_error("Cannot save the labels")
+		quit(1)
+		return
+	holder.free()
+	print("bake_materials: saved %d materials and %d labels" % [list.size(), _labels.size()])
 	quit()
 
 
@@ -64,11 +79,13 @@ func _settle(drive: DriveScene) -> void:
 			_keep_dark(viewport)
 		_keep_dark(root)
 		await process_frame
-	_walk(root)
+		if i < 4:
+			_walk()
+	_walk()
 
 
-func _walk(start: Variant) -> void:
-	var todo: Array = [start]
+func _walk() -> void:
+	var todo: Array = [root, _scripts]
 	var visited := {}
 	while not todo.is_empty():
 		var value: Variant = todo.pop_back()
@@ -76,11 +93,13 @@ func _walk(start: Variant) -> void:
 			todo.append_array(value)
 		elif value is Dictionary:
 			todo.append_array(value.values())
-		elif is_instance_valid(value) and (value is Node or value is Resource) and not (value is Texture or value is Script or value is PackedScene):
+		elif typeof(value) == TYPE_OBJECT and is_instance_valid(value) and not (value is Texture or value is PackedScene):
 			var object: Object = value
 			if visited.has(object.get_instance_id()):
 				continue
 			visited[object.get_instance_id()] = true
+			if object is Label3D or object is Sprite3D:
+				_add_label(object as GeometryInstance3D)
 			if object is Node:
 				todo.append_array((object as Node).get_children(true))
 			elif object is Material:
@@ -96,6 +115,27 @@ func _walk(start: Variant) -> void:
 						todo.append(held)
 
 
+func _add_shader_files(folder: String) -> void:
+	for file in DirAccess.get_files_at(folder):
+		if file.get_extension() == "gdshader" and ResourceLoader.has_cached(folder.path_join(file)):
+			_add_shader(load(folder.path_join(file)))
+	for child in DirAccess.get_directories_at(folder):
+		_add_shader_files(folder.path_join(child))
+
+
+func _add_label(source: GeometryInstance3D) -> void:
+	var copy: GeometryInstance3D = ClassDB.instantiate(source.get_class())
+	var key := source.get_class()
+	for p in ["transparent", "shaded", "double_sided", "no_depth_test", "fixed_size", "billboard", "texture_filter", "alpha_antialiasing_mode", "alpha_cut"]:
+		if p in source:
+			copy.set(p, source.get(p))
+			key += "|" + str(source.get(p))
+	if _labels.has(key):
+		copy.free()
+	else:
+		_labels[key] = copy
+
+
 func _add_shader(shader: Shader) -> void:
 	if shader != null and not _found.has(shader.get_rid()):
 		var material := ShaderMaterial.new()
@@ -107,7 +147,10 @@ func _add(material: Material) -> void:
 	if material is ShaderMaterial:
 		_add_shader((material as ShaderMaterial).shader)
 		return
-	var key: Variant = ShaderWarmup.shader_key(material)
+	var key := material.get_class()
+	for p: Dictionary in material.get_property_list():
+		if p["type"] in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT] and not p["name"].begins_with("resource_"):
+			key += "|" + str(material.get(p["name"]))
 	if _found.has(key):
 		return
 	var copy: Material = material.duplicate()
