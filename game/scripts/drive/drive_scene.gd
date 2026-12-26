@@ -980,7 +980,12 @@ func _exit_tree() -> void:
 		_next_track.end_cook()
 		_cancel_paced()
 	# A build still running holds the scene it builds; let it finish before dropping both.
+	# Its loads ask the renderer about meshes and shaders, and wait for this thread to
+	# answer, so keep answering or quitting never ends.
 	if _next_task >= 0:
+		while not WorkerThreadPool.is_task_completed(_next_task):
+			RenderingServer.force_sync()
+			OS.delay_msec(1)
 		WorkerThreadPool.wait_for_task_completion(_next_task)
 		_next_task = -1
 	if _next != null and not _next.is_inside_tree():
