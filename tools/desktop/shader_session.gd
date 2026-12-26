@@ -23,6 +23,7 @@ func _play() -> void:
 			drive.camera.set_mode(ChaseCamera.COCKPIT)
 			await _show("%s cockpit %d" % [tier, index])
 			drive.camera.set_mode(ChaseCamera.CHASE)
+	preload("shaders_used.gd").save()
 	print("shader_session: finished")
 	get_tree().quit()
 

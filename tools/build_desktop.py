@@ -130,12 +130,12 @@ def can_bake_shaders():
     return not missing
 
 
-def windowed(step, *args, **env):
+def windowed(step, *args, project=PROJECT, **env):
     """Run the editor with the game's renderer, which the shader baker needs."""
     log = BUILD / f"desktop-{step}.log"
     log.unlink(missing_ok=True)
     run(EDITOR, "--rendering-driver", "metal", "--rendering-method", "forward_plus", "--audio-driver", "Dummy",
-        "--log-file", log, "--path", PROJECT, *args, env={**os.environ, "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", **env})
+        "--log-file", log, "--path", project, *args, env={**os.environ, "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", **env})
     return log.read_text(encoding="utf-8")
 
 
@@ -147,9 +147,25 @@ def session_shaders(home):
     return sorted({file.relative_to(folder).as_posix() for folder in caches for file in folder.rglob("*.metal.cache")})
 
 
+def used_shaders(home):
+    """The shaders Godot had compiled and saved just before the session quit."""
+    return set(next(home.rglob("shaders_used.txt")).read_text(encoding="utf-8").split())
+
+
+def shutdown_shaders():
+    """The shaders that Godot itself saves only while it quits, because nothing draws with them."""
+    blank = BUILD / "blank"
+    shutil.rmtree(blank, ignore_errors=True)
+    home = blank / "home"
+    home.mkdir(parents=True)
+    (blank / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    windowed("blank", "--script", ROOT / "tools/desktop/blank_session.gd", project=blank, HOME=str(home), CFFIXED_USER_HOME=str(home))
+    return set(session_shaders(home)) - used_shaders(home)
+
+
 def check_session_shaders(player):
     """Play the packaged game with no shader cache. Godot saves every shader it has to
-    compile, so an empty cache afterwards means the pack had them all."""
+    compile, so an empty cache before it quits means the pack had them all."""
     home = BUILD / "shader-session"
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
@@ -163,7 +179,7 @@ def check_session_shaders(player):
     print(output, flush=True)
     if "shader_session: finished" not in output or "SCRIPT ERROR" in output:
         sys.exit("The packaged game didn't finish the shader check")
-    missing = session_shaders(home)
+    missing = sorted(used_shaders(home))
     if missing:
         sys.exit(f"{len(missing)} shaders the game needs aren't in the pack:\n" + "\n".join(missing))
     print("The pack has every shader the session used")
@@ -247,6 +263,10 @@ def smoke_test():
             sys.exit("The pack's Metal shaders weren't compiled")
         created = session_shaders(SESSION)
         missing = [name for name in created if baked_shaders.FOLDER + name not in pack.by_path]
+        unused = shutdown_shaders() if missing else set()
+        for name in filter(unused.__contains__, missing):
+            print("Saved only while Godot quits:", name)
+        missing = [name for name in missing if name not in unused]
         print(f"The game created {len(created)} shader files while its materials were saved; {len(missing)} aren't in the pack")
         if missing or not any(name.startswith("SceneForwardClustered") for name in created):
             sys.exit("Missing shaders:\n" + "\n".join(missing))
