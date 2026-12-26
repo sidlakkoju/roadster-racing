@@ -2,7 +2,7 @@ extends SceneTree
 ## Save one copy of every material the game makes in code, so the exporter can compile
 ## their shaders with those of the imported scenes. It only finds saved materials.
 ## The list comes from the running game: the garage, each car's cockpit and rain
-## parts (ShaderWarmup) and a race. Nothing loads the file while playing.
+## parts (ShaderWarmup) and a race, at the default and Max graphics levels. Nothing loads the file while playing.
 
 const OUT := "res://baked_start/materials.res"
 
@@ -28,13 +28,15 @@ func _bake() -> void:
 	drive.race.settings.opponents = 11.0
 	drive.start_mode("race", "circuit")
 	await _settle(drive)
-	drive._warm_up()
-	while drive.warmup != null:
-		await process_frame
-	await _settle(drive)
-	_walk(ShaderWarmup._kept_materials)
 	drive.camera.set_mode(ChaseCamera.COCKPIT)
-	await _settle(drive)
+	var tiers := ["default"] if OS.get_environment("BAKE_TIERS") == "default" else ["max", "default"]
+	for tier: String in tiers:
+		drive.set_graphics(Graphics.ALL_TIERS.find(tier))
+		drive._warm_up()
+		while drive.warmup != null:
+			await process_frame
+		_walk(ShaderWarmup._kept_materials)
+		await _settle(drive)
 	for shader: Shader in Graphics._variants.values():
 		_add_shader(shader)
 	var list: Array[Material] = []
