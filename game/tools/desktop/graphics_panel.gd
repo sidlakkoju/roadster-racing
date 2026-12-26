@@ -23,9 +23,9 @@ var _limits := [0, 60, 90, 120, 144, 165]
 var _limit_labels := []
 var _last_frame := 0
 var _drawn := 0
-# The higher level Auto wants, or -1. Changing level freezes the picture for a moment,
-# which a race can do without, so it waits for the garage.
-var _raise := -1
+# The level Auto wants, or -1. Changing level freezes the picture for a moment, so a
+# higher one waits for the garage.
+var _wanted := -1
 # The empty background task queued behind the shader pipelines, or -1.
 var _marker := -1
 # rt/effect.gd, once Auto prepares a traced level.
@@ -129,7 +129,7 @@ func _resize_scene() -> void:
 func _reset_auto() -> void:
 	_auto.reset(Graphics.tier_count() - 1)
 	_last_frame = 0
-	_raise = -1
+	_wanted = -1
 
 
 # Auto times drawn frames. Script and physics work before _update varies from frame
@@ -145,23 +145,23 @@ func _update(_delta: float) -> void:
 	if _last_size != output:
 		_last_size = output
 		_reset_auto()
-	if drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
+	var tier := drive.menu.graphics_index()
+	var lower := _wanted >= 0 and _wanted < tier
+	if _wanted >= 0 and (lower or drive.menu.active) and _level_ready(_wanted) and _pipelines_ready():
+		_set_level(_wanted)
+		return
+	if lower or drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
-		if drive.menu.active and _raise >= 0 and _level_ready(_raise) and _pipelines_ready():
-			_set_level(_raise)
 		return
 	if _drawn == _last_frame:
 		return
-	var tier := drive.menu.graphics_index()
 	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier) if _last_frame else tier
 	_last_frame = _drawn
-	if next > tier:
-		_raise = next
-	elif next < tier:
-		_set_level(next)
+	if next != tier:
+		_wanted = next
 	elif _auto.score > 0:
-		_raise = -1
+		_wanted = -1
 
 
 # Compile a traced level's passes on another thread before switching to it.
@@ -193,7 +193,7 @@ func _exit_tree() -> void:
 
 
 func _set_level(level: int) -> void:
-	_raise = -1
+	_wanted = -1
 	if drive.metal_rays_available():
 		drive.set_metal_rays(level >= Graphics.TIERS.find("max"))
 	drive.set_graphics(level)
