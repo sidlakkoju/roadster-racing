@@ -103,21 +103,60 @@ def checked_headless(exe, step, *args, cwd=ROOT, success="Godot Engine"):
         sys.exit(f"Desktop {step} failed:\n{output}")
 
 
+def metal_compiler():
+    """Whether the lookup Godot's exporter makes finds a compiler. xcrun can keep returning
+    Xcode's placeholder after the toolchain is installed, until its cache is dropped."""
+    compiler = ["xcrun", "-sdk", "macosx", "metal", "--version"]
+    if subprocess.run(compiler, capture_output=True).returncode == 0:
+        return True
+    subprocess.run(["xcrun", "--kill-cache"], capture_output=True)
+    return subprocess.run(compiler, capture_output=True).returncode == 0
+
+
 def can_bake_shaders():
     """Whether this computer can compile the Mac app's Metal shaders ahead of time."""
     if not MAC:
         return False
-    # Godot's Intel editor has no Metal driver, and compiling needs Xcode's Metal toolchain.
     missing = None
     if platform.machine() != "arm64":
         missing = "an Apple silicon Mac"
-    elif subprocess.run(["xcrun", "metal", "--version"], capture_output=True).returncode:
+    elif not metal_compiler():
         missing = "Xcode's Metal toolchain (xcodebuild -downloadComponent MetalToolchain)"
     if missing and os.environ.get("CI"):
         sys.exit(f"Baking the Metal shaders needs {missing}")
     if missing:
         print(f"warning: the first launch will compile every shader, because baking them needs {missing}", file=sys.stderr)
     return not missing
+
+
+def windowed(step, *args):
+    """Run the editor with the game's renderer, which the shader baker needs."""
+    log = BUILD / f"desktop-{step}.log"
+    log.unlink(missing_ok=True)
+    run(EDITOR, "--rendering-driver", "metal", "--rendering-method", "forward_plus", "--audio-driver", "Dummy",
+        "--log-file", log, "--path", PROJECT, *args, env={**os.environ, "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy"})
+    return log.read_text(encoding="utf-8")
+
+
+def check_garage_shaders():
+    """Launch the packaged game with no shader cache. Godot saves every shader it has to
+    compile, so an empty cache in the garage means the pack had them all."""
+    home = BUILD / "garage-home"
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir()
+    log = BUILD / "desktop-garage.log"
+    log.unlink(missing_ok=True)
+    env = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), "PHONE_RACER_LINKS": "0",
+           "GODOT_MTL_SHADER_LOAD_STRATEGY": "lazy", "PHONE_RACER_BENCH": str(ROOT / "tools/desktop/garage_ready.gd")}
+    run(PLAYER / "Contents/MacOS" / NAME, "--audio-driver", "Dummy", "--log-file", log, cwd=OUT, env=env, timeout=1200)
+    if "garage_ready" not in log.read_text(encoding="utf-8"):
+        sys.exit(f"The packaged game didn't reach the garage:\n{log.read_text(encoding='utf-8')}")
+    caches = list(home.rglob("shader_cache"))
+    if not caches:
+        sys.exit("The packaged game left no shader cache folder to check")
+    missing = sorted(str(file.relative_to(folder)) for folder in caches for file in folder.rglob("*.metal.cache"))
+    if missing:
+        sys.exit(f"{len(missing)} shaders the garage needs aren't in the pack:\n" + "\n".join(missing))
 
 
 def export():
@@ -145,12 +184,10 @@ def export():
     if not can_bake_shaders():
         run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
         return
-    # The exporter only bakes shaders with the game's renderer running, which opens a window.
-    log = BUILD / "desktop-export.log"
-    log.unlink(missing_ok=True)
-    run(EDITOR, "--rendering-driver", "metal", "--rendering-method", "forward_plus", "--audio-driver", "Dummy",
-        "--log-file", log, "--path", PROJECT, "--export-release", PRESET, PLAYER)
-    output = log.read_text(encoding="utf-8")
+    output = windowed("materials", "--script", ROOT / "tools/desktop/bake_materials.gd")
+    if "bake_materials: saved" not in output or "SCRIPT ERROR" in output:
+        sys.exit(f"Desktop materials failed:\n{output}")
+    output = windowed("export", "--export-release", PRESET, PLAYER)
     for problem in ("Metal shader baking limited to SPIR-V", "disabling shader baking", "Metal compiler", "Project export"):
         if any("ERROR:" in line or "WARNING:" in line for line in output.splitlines() if problem in line):
             sys.exit(f"Desktop export couldn't bake the shaders:\n{output}")
@@ -234,3 +271,5 @@ if __name__ == "__main__":
     recompress()
     smoke_test()
     package()
+    if can_bake_shaders():
+        check_garage_shaders()
