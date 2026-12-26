@@ -6,11 +6,13 @@
 """
 import os
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import subprocess
 import sys
 
+from desktop import baked_shaders
 import import_cache
 from web.split_pck import Pack
 
@@ -101,6 +103,23 @@ def checked_headless(exe, step, *args, cwd=ROOT, success="Godot Engine"):
         sys.exit(f"Desktop {step} failed:\n{output}")
 
 
+def can_bake_shaders():
+    """Whether this computer can compile the Mac app's Metal shaders ahead of time."""
+    if not MAC:
+        return False
+    # Godot's Intel editor has no Metal driver, and compiling needs Xcode's Metal toolchain.
+    missing = None
+    if platform.machine() != "arm64":
+        missing = "an Apple silicon Mac"
+    elif subprocess.run(["xcrun", "metal", "--version"], capture_output=True).returncode:
+        missing = "Xcode's Metal toolchain (xcodebuild -downloadComponent MetalToolchain)"
+    if missing and os.environ.get("CI"):
+        sys.exit(f"Baking the Metal shaders needs {missing}")
+    if missing:
+        print(f"warning: the first launch will compile every shader, because baking them needs {missing}", file=sys.stderr)
+    return not missing
+
+
 def export():
     # Only the dedicated build directory may contain the optional engine and
     # redistributable runtime files. Never install it over a user's templates.
@@ -123,7 +142,18 @@ def export():
         import_cache.record(PROJECT)
     checked_headless(EDITOR, "bake", "--path", PROJECT, "--script", (ROOT / "tools/web/bake_start.gd").as_posix(),
                      "--", "--desktop", success="bake_start: verified")
-    run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
+    if not can_bake_shaders():
+        run(EDITOR, "--headless", "--path", PROJECT, "--export-release", PRESET, PLAYER)
+        return
+    # The exporter only bakes shaders with the game's renderer running, which opens a window.
+    log = BUILD / "desktop-export.log"
+    log.unlink(missing_ok=True)
+    run(EDITOR, "--rendering-driver", "metal", "--rendering-method", "forward_plus", "--audio-driver", "Dummy",
+        "--log-file", log, "--path", PROJECT, "--export-release", PRESET, PLAYER)
+    output = log.read_text(encoding="utf-8")
+    for problem in ("Metal shader baking limited to SPIR-V", "disabling shader baking", "Metal compiler", "Project export"):
+        if any("ERROR:" in line or "WARNING:" in line for line in output.splitlines() if problem in line):
+            sys.exit(f"Desktop export couldn't bake the shaders:\n{output}")
 
 
 def recompress():
@@ -159,6 +189,11 @@ def smoke_test():
     # Headless startup cannot exercise the GPU. Verify that the raw sources
     # loaded dynamically by the Vulkan compositor survived the Godot export.
     pack = Pack(next(base.glob("*.pck")))
+    if can_bake_shaders():
+        total, source = baked_shaders.summary(pack)
+        print("Baked shaders:", dict(total), "compiled at runtime:", dict(source), flush=True)
+        if not total["libraries"] or total["source_stages"]:
+            sys.exit("The pack's Metal shaders weren't compiled")
     for file in (GAME / "tools/desktop/rt").glob("*.glslinc"):
         path = "res://" + file.relative_to(GAME).as_posix()
         if path not in pack.by_path or not pack.text(path):
