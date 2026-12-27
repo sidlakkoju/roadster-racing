@@ -1,0 +1,79 @@
+name: Windows player checks
+# Runs an exported Windows player next to the current one on real Windows, on a
+# software Vulkan driver. It only reads the repository, so it can't publish anything.
+on:
+  workflow_dispatch:
+    inputs:
+      old_run:
+        description: ID of the Desktop run with the old Windows download
+        required: true
+      new_run:
+        description: ID of the Desktop run with the new one
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-player-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: windows-2025
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: caches, suite: caches }
+          - { name: settings, suite: settings }
+          - { name: race, suite: race }
+          - { name: quits-1, suite: quits, args: --rounds 2 --first 0 }
+          - { name: quits-2, suite: quits, args: --rounds 2 --first 2 }
+          - { name: quits-3, suite: quits, args: --rounds 2 --first 4 }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/player_check
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: desktop-windows-2025
+          run-id: ${{ inputs.old_run }}
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: desktop-windows-2025
+          run-id: ${{ inputs.new_run }}
+          github-token: ${{ github.token }}
+          path: new
+      - name: Software Vulkan
+        shell: pwsh
+        run: tools/player_check/software_vulkan.ps1
+      - name: Machine
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors
+          Get-FileHash old\*.zip, new\*.zip | Format-List
+      - name: Check
+        shell: pwsh
+        env:
+          GFX_TIER: low
+          QUIT_LIMIT: 120
+          BUSY_LIMIT: 1500
+          PLAYER_ARGS: --windowed --resolution 320x180
+        run: python tools/player_check/check_player.py ${{ matrix.suite }} old/Roadster-Racing-Windows-x86_64.zip out new/Roadster-Racing-Windows-x86_64.zip --scale 5 ${{ matrix.args }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows-player-${{ matrix.name }}
+          path: |
+            out
+            !out/player-*
+            !out/profiles
+          retention-days: 14
