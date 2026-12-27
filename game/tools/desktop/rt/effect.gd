@@ -63,9 +63,12 @@ static func prepare(path: bool) -> bool:
 		if _built.has(_files(path)[0]):
 			return true
 		forget()
+		var builder := Thread.new()
+		if builder.start(_build.bind(RenderingServer.get_rendering_device(), _files(path))) != OK:
+			# No thread to spare. The switch compiles them itself.
+			return true
+		_builder = builder
 		_building = _files(path)
-		_builder = Thread.new()
-		_builder.start(_build.bind(RenderingServer.get_rendering_device(), _building))
 		return false
 	if _builder.is_alive():
 		return false
@@ -73,7 +76,8 @@ static func prepare(path: bool) -> bool:
 	return _built.has(_files(path)[0])
 
 
-## Frees passes no effect took. Waits for the thread if it is still compiling.
+## Frees passes no effect took. Waits for the thread if it is still compiling, so call it
+## only when the game closes.
 static func forget() -> void:
 	_join()
 	for built: Array[RID] in _built.values():

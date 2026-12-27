@@ -32,8 +32,11 @@ var _drawn := 0
 var _wanted := -1
 # When to change to a lower level even if shaders are still compiling.
 var _deadline := 0
-# The empty background task queued behind the shader pipelines, or -1.
+# The empty background task queued behind the shader pipelines for this request, or -1.
 var _marker := -1
+# Markers no request waits for any more. The engine keeps a task until someone waits for
+# it, and waiting for an unfinished one blocks, so they are collected once they have run.
+static var _spent: Array[int] = []
 # rt/effect.gd, once Auto prepares a traced level.
 var _effect: Script
 var _initial_window_size := Vector2i.ZERO
@@ -137,7 +140,7 @@ func _resize_scene() -> void:
 func _reset_auto() -> void:
 	_auto.reset(Graphics.tier_count() - 1)
 	_last_frame = 0
-	_wanted = -1
+	_cancel()
 
 
 # Auto times drawn frames. Script and physics work before _update varies from frame
@@ -147,7 +150,9 @@ func _frame_drawn() -> void:
 
 
 func _update(_delta: float) -> void:
+	_collect()
 	if _scripted or not drive.race.settings.auto_quality or Graphics.env_tier_set():
+		_cancel()
 		return
 	var output := _scene_size()
 	if _last_size != output:
@@ -156,9 +161,13 @@ func _update(_delta: float) -> void:
 	var tier := drive.menu.graphics_index()
 	var lower := _wanted >= 0 and _wanted < tier
 	var late := lower and Time.get_ticks_msec() >= _deadline
-	if _wanted >= 0 and (lower or drive.menu.active) and (late or _level_ready(_wanted) and _pipelines_ready()):
-		_set_level(_wanted)
-		return
+	if _wanted >= 0 and (lower or drive.menu.active):
+		if late or _level_ready(_wanted) and _pipelines_ready():
+			_set_level(_wanted)
+			return
+	else:
+		# A higher level waits for the next garage, and a race queues more shaders.
+		_drop_marker()
 	if lower or drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
@@ -181,6 +190,10 @@ func _level_ready(level: int) -> bool:
 		return true
 	if _effect == null:
 		_effect = load("res://tools/desktop/rt/effect.gd")
+		# Not when this scene goes: a new track takes over what is compiling.
+		var forget := Callable(_effect, "forget")
+		if not get_tree().root.tree_exiting.is_connected(forget):
+			get_tree().root.tree_exiting.connect(forget)
 	return _effect.prepare(name == "path")
 
 
@@ -192,18 +205,36 @@ func _pipelines_ready() -> bool:
 		_marker = WorkerThreadPool.add_task(Time.get_ticks_usec)
 	if not WorkerThreadPool.is_task_completed(_marker):
 		return false
-	WorkerThreadPool.wait_for_task_completion(_marker)
-	_marker = -1
+	_drop_marker()
 	return true
 
 
+# A marker only speaks for the shaders queued before it, so no later request may use it.
+func _drop_marker() -> void:
+	if _marker >= 0:
+		_spent.append(_marker)
+		_marker = -1
+		_collect()
+
+
+static func _collect() -> void:
+	for i in range(_spent.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_spent[i]):
+			WorkerThreadPool.wait_for_task_completion(_spent[i])
+			_spent.remove_at(i)
+
+
+func _cancel() -> void:
+	_wanted = -1
+	_drop_marker()
+
+
 func _exit_tree() -> void:
-	if _effect != null:
-		_effect.forget()
+	_cancel()
 
 
 func _set_level(level: int) -> void:
-	_wanted = -1
+	_cancel()
 	if drive.metal_rays_available():
 		drive.set_metal_rays(level >= Graphics.TIERS.find("max"))
 	drive.set_graphics(level)

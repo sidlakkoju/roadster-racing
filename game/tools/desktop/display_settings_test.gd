@@ -82,15 +82,66 @@ func _run() -> void:
 			await _frames()
 	_check(drive.menu.graphics_index() == 2 and panel._wanted == -1, "the garage raises quality")
 	# A step down waits for queued shaders, but not past its deadline.
-	var queued := WorkerThreadPool.add_task(OS.delay_msec.bind(4000))
-	panel._marker = queued
+	var pool := WorkerThreadPool
+	var slow := pool.add_task(OS.delay_msec.bind(4000))
+	panel._marker = slow
 	panel._deadline = Time.get_ticks_msec() + 60000
 	panel._wanted = 1
 	await _frames()
-	_check(drive.menu.graphics_index() == 2 and not WorkerThreadPool.is_task_completed(queued), "a lower level waits for queued shaders")
+	_check(drive.menu.graphics_index() == 2 and not pool.is_task_completed(slow), "a lower level waits for queued shaders")
 	panel._deadline = 0
 	await _frames()
-	_check(drive.menu.graphics_index() == 1 and not WorkerThreadPool.is_task_completed(queued), "a lower level stops waiting at its deadline")
+	_check(drive.menu.graphics_index() == 1 and not pool.is_task_completed(slow), "a lower level stops waiting at its deadline")
+	_check(panel._marker == -1 and slow in panel._spent, "an unfinished wait is kept for collection")
+	# The next request waits for its own shaders, whatever became of the last one's task.
+	panel._deadline = Time.get_ticks_msec() + 60000
+	panel._wanted = 0
+	await process_frame
+	await process_frame
+	_check(panel._marker != slow, "a second request doesn't reuse the first one's task")
+	for i in 100:
+		if panel._wanted >= 0:
+			await _frames()
+	_check(drive.menu.graphics_index() == 0, "a second request changes level")
+	# Cancelled with its task finished: a later request must not take that for an answer.
+	var stale := pool.add_task(Time.get_ticks_usec)
+	while not pool.is_task_completed(stale):
+		await process_frame
+	panel._marker = stale
+	panel._wanted = 1
+	panel._reset_auto()
+	_check(panel._wanted == -1 and panel._marker == -1 and stale not in panel._spent, "a reset drops a finished wait")
+	# A race that starts first queues more shaders, so the garage asks again afterwards.
+	drive.menu.active = false
+	panel._wanted = 1
+	panel._marker = pool.add_task(OS.delay_msec.bind(500))
+	await _frames()
+	_check(panel._wanted == 1 and panel._marker == -1 and drive.menu.graphics_index() == 0, "a race drops the garage's wait and keeps the request")
+	drive.menu.active = true
+	panel._cancel()
+	# Leaving the track hands an unfinished wait to the next scene without blocking.
+	var leaving: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
+	var unfinished := pool.add_task(OS.delay_msec.bind(1500))
+	leaving.set("_marker", unfinished)
+	var left := Time.get_ticks_msec()
+	leaving._exit_tree()
+	leaving.free()
+	_check(Time.get_ticks_msec() - left < 500 and unfinished in panel._spent, "leaving a track doesn't wait for shaders")
+	var path := Graphics.ALL_TIERS.find("path")
+	if path < Graphics.tier_count():
+		var rt := load("res://tools/desktop/rt/effect.gd")
+		_check(not panel._level_ready(path) and rt._builder != null, "Path compiles on its own thread")
+		_check(root.tree_exiting.is_connected(Callable(rt, "forget")), "ray tracing passes are freed when the game closes")
+		for i in 100:
+			if not panel._level_ready(path):
+				await _frames()
+		_check(rt._builder == null and rt._built.size() == 3, "Path's passes are ready")
+	else:
+		print("SKIP no ray tracing here")
+	for i in 100:
+		if not panel._spent.is_empty():
+			await _frames()
+	_check(panel._spent.is_empty(), "finished waits are collected")
 	panel._auto.ceiling = 2
 	var rebuilt: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
 	_check(rebuilt.get("_auto").ceiling == 2, "a new scene keeps the levels Auto ruled out")
