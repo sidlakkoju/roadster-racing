@@ -39,7 +39,7 @@ func _edits() -> void:
 	_edit("a new best lap", UserTracks.record_lap.bind("user:t08", "gt3rs", 80.5))
 	_edit("reading the folder again", func() -> bool:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("%s/t09.json" % dirs[0]))
-		UserTracks.reload()
+		UserTracks.reload_from_disk()
 		return not UserTracks.exists("user:t09"))
 	var made := UserTracks.create(_loop(), 1600.0, "Drawn")
 	_check(not made.has("error"), "a drawing saves")
@@ -91,7 +91,7 @@ func _corrupt() -> void:
 	var f := FileAccess.open("%s/undated.json" % dirs[2], FileAccess.WRITE)
 	f.store_string('{"id": "undated", "stroke": []}')
 	f.close()
-	UserTracks.reload()
+	UserTracks.reload_from_disk()
 	_check(UserTracks.list().map(func(r: Dictionary) -> String: return r["id"]) == ["undated", "good"], "damaged files are left out")
 	_check(TrackCatalog.index_of("user:cut") < 0 and TrackCatalog.count() == TrackCatalog.TRACKS.size() + 2, "and out of the catalogue")
 
@@ -109,7 +109,7 @@ func _random_edits() -> void:
 			0, 1: UserTracks._write(_record(id, rng.randi_range(1, 12)))
 			2: UserTracks.rename("user:" + id, "Name %d" % i)
 			3: UserTracks.remove("user:" + id)
-			4: UserTracks.reload()
+			4: UserTracks.reload_from_disk()
 		if not _matches_disk():
 			wrong += 1
 		most = maxi(most, UserTracks.sorts - before)

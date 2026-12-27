@@ -40,6 +40,8 @@ var _sender_port := 0
 var _rebuild_in := -1.0
 var _rebuild_frames := -1
 var _rebuild_to := ["track", ""]
+var _tracks_at := -1
+var _tracks_rev := 0
 var _sketch_parts := {}
 var _sketch_sid := -1
 var _sketch_size := Vector2.ONE
@@ -493,9 +495,18 @@ static func short_date(iso: String) -> String:
 ## The same list always gives the same number, so a phone that moves between games
 ## fetches the list again only when it differs.
 func tracks_rev() -> int:
+	var now := UserTracks.revision()
+	if _tracks_at != now:
+		_tracks_rev = _hash_tracks()
+		_tracks_at = now
+	return _tracks_rev
+
+
+func _hash_tracks() -> int:
 	var parts := PackedStringArray()
 	for id in TrackCatalog.ids():
-		parts.append("%s|%s|%s" % [id, TrackCatalog.display_name(id), TrackCatalog.entry(id).get("detail", "")])
+		var e := TrackCatalog.entry(id)
+		parts.append("%s|%s|%s" % [id, e["name"], e.get("detail", "")])
 	return "\n".join(parts).hash()
 
 

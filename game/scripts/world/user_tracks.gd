@@ -195,7 +195,8 @@ func save_drawing(stroke: PackedVector2Array, length: float, track_name: String)
 
 
 static func rename(id: String, new_name: String) -> bool:
-	var rec := find(id)
+	# find() shares the cached record. Publish its new name only if the write succeeds.
+	var rec := find(id).duplicate()
 	var n := _clean_name(new_name)
 	if rec.is_empty() or n == "":
 		return false
@@ -313,10 +314,12 @@ static func _refresh() -> void:
 	if d == _cache_dir:
 		return
 	_cache_dir = d
-	reload()
+	reload_from_disk()
 
 
-static func reload() -> void:
+## A call to UserTracks.reload() resolves to Script.reload(), which resets the
+## revision counter and can leave the catalogue and phone using an old list.
+static func reload_from_disk() -> void:
 	_cache.clear()
 	_revision += 1
 	_cache_dir = dir()
