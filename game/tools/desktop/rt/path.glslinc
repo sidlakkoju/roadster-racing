@@ -161,7 +161,7 @@ vec4 glazing(Hit hit, vec3 wi, ivec2 h, ivec2 pixel) {
 		vec4 old = texelFetch(pane_history,h,0);
 		vec2 flow = texelFetch(motion,pixel,0).xy;
 		float travel = length(eye[3].xyz-previous.xyz);
-		float speed = all(equal(flow,vec2(-1.))) ? 0. : length(flow*vec2(textureSize(depths,0)));
+		float speed = length(flow*vec2(textureSize(depths,0)));
 		float trust = (1.-smoothstep(.015,.16,travel))*(1.-smoothstep(.15,1.5,speed));
 		trust *= (1.-smoothstep(.015,.08,abs(old.a-f)))*step(.001,old.a);
 		// A single path can hit the sun through a tiny opening. Bound

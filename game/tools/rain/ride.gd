@@ -5,6 +5,7 @@ extends Node
 var camera: ChaseCamera
 var car: Car
 var fill: OmniLight3D
+const Motion := preload("motion.gd")
 const Shutter := preload("shutter.gd")
 const Film := preload("film.gd")
 var shutter: Shutter
@@ -21,7 +22,7 @@ func start(drive: DriveScene) -> void:
 	if not steady:
 		shutter = Shutter.new()
 		camera.compositor = Compositor.new()
-		camera.compositor.compositor_effects = [shutter]
+		camera.compositor.compositor_effects = [Motion.new(), shutter]
 		camera.snap()
 
 	if car.model() != null:
