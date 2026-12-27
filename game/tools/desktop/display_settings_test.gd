@@ -26,19 +26,30 @@ func _check(ok: bool, label: String) -> void:
 
 ## Whether the GPU time Auto judges a frame by is what these viewports take together.
 func _counts(panel: Control, views: Array) -> bool:
-	for view: Viewport in views:
-		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
 	await _frames()
 	panel._auto.pause()
 	panel._auto.settle = 0.0
 	var took := 0.0
+	var all := true
 	for i in 8:
 		await process_frame
 		for view: Viewport in views:
-			took += RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()) / 8.0
+			var time := RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())
+			all = all and time > 0.0
+			took += time / 8.0
 	var counted: float = panel._auto.gpu / maxi(1, panel._auto.samples)
 	print("GPU time a frame: %.2f ms, counted %.2f ms" % [took, counted])
-	return took > 0.0 and absf(counted - took) < took * 0.3
+	return all and absf(counted - took) < took * 0.3
+
+
+## Whether the measured times stay as they are, because nothing measures them.
+func _still(views: Array) -> bool:
+	var seen := {}
+	for i in 10:
+		await process_frame
+		for view: Viewport in views:
+			seen[RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())] = true
+	return seen.size() <= views.size()
 
 
 func _run() -> void:
@@ -88,9 +99,11 @@ func _run() -> void:
 	drive.set_graphics(1)
 	drive.race.state = RaceDirector.State.RACING
 	panel._scripted = false
+	await _frames()
+	_check(not await _still([root, drive.view_3d()]), "Auto keeps measuring GPU time")
 	prefs.auto_quality = false
 	await _frames()
-	_check(panel._measured.is_empty(), "a fixed preset doesn't measure GPU time")
+	_check(panel._measured.is_empty() and await _still([root, drive.view_3d()]), "a fixed preset doesn't measure GPU time")
 	prefs.auto_quality = true
 	await _frames()
 	# The window draws only the HUD here, and the 3D has viewports of its own.
