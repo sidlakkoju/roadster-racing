@@ -18,8 +18,9 @@ static var _show_counter := false
 # Keep the levels Auto has ruled out at this size, or every new track tries them again.
 static var _auto: AutoQuality
 static var _last_size := Vector2i.ZERO
-# The window outlives the track, and so does this.
-static var _measuring := false
+# The instance IDs of the viewports whose GPU time is measured. The window outlives the
+# track, and so does this.
+static var _measured: Array[int] = []
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := PRESET
@@ -151,20 +152,56 @@ func _frame_drawn() -> void:
 	_drawn = Time.get_ticks_usec()
 
 
-# Only Auto needs GPU times, so a fixed preset doesn't pay for them.
-func _measure_gpu(on: bool) -> void:
-	if on != _measuring:
-		_measuring = on
-		RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), on)
+# The viewports that draw a race. The window draws the 3D itself, or only the HUD when a
+# lower resolution or a split screen gives the 3D viewports of its own.
+func _drawing() -> Array[Viewport]:
+	var views: Array[Viewport] = [get_tree().root]
+	if drive.split != null and drive.split.active:
+		views.append_array(drive.split.viewports())
+	elif drive.view != null:
+		views.append(drive.view.viewport)
+	return views
+
+
+# Measures the GPU time of these viewports and no others. Only Auto needs it, so a fixed
+# preset passes none and doesn't pay for it.
+func _measure_gpu(views: Array[Viewport]) -> void:
+	var ids: Array[int] = []
+	for view in views:
+		ids.append(view.get_instance_id())
+	if ids == _measured:
+		return
+	for id in _measured:
+		var gone := instance_from_id(id) as Viewport
+		if gone != null and id not in ids:
+			RenderingServer.viewport_set_measure_render_time(gone.get_viewport_rid(), false)
+	for view in views:
+		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
+	_measured = ids
+	# A viewport keeps its last time while it isn't drawn. Wait until that is replaced.
+	_last_frame = 0
+	_auto.pause()
+
+
+# The GPU time of a frame in ms, or 0 while any of its viewports has none yet.
+func _gpu_time() -> float:
+	var total := 0.0
+	for id in _measured:
+		var view := instance_from_id(id) as Viewport
+		var time := RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()) if view != null else 0.0
+		if time <= 0.0:
+			return 0.0
+		total += time
+	return total
 
 
 func _update(_delta: float) -> void:
 	_collect()
 	if _scripted or not drive.race.settings.auto_quality or Graphics.env_tier_set():
 		_cancel()
-		_measure_gpu(false)
+		_measure_gpu([])
 		return
-	_measure_gpu(true)
+	_measure_gpu(_drawing())
 	var output := _scene_size()
 	if _last_size != output:
 		_last_size = output
@@ -185,8 +222,7 @@ func _update(_delta: float) -> void:
 		return
 	if _drawn == _last_frame:
 		return
-	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(get_tree().root.get_viewport_rid())
-	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier, gpu) if _last_frame else tier
+	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier, _gpu_time()) if _last_frame else tier
 	_last_frame = _drawn
 	if next != tier:
 		_wanted = next

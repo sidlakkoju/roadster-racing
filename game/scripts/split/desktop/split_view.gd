@@ -79,6 +79,14 @@ func pane(index: int) -> Rect2:
 	return drive.get_viewport().get_visible_rect()
 
 
+## Every pane's viewport. Together they draw all of the 3D.
+func viewports() -> Array[Viewport]:
+	var out: Array[Viewport] = []
+	for p in _panes:
+		out.append(p.viewport)
+	return out
+
+
 func _start() -> void:
 	active = true
 	_back = ColorRect.new()

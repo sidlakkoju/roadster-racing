@@ -54,14 +54,14 @@ func _slow() -> bool:
 	var frames := samples
 	var time := elapsed
 	var late := 0.05
-	if samples > 1 and gpu > 0.0 and gpu < GPU_FULL * samples:
+	if samples > 1 and gpu < GPU_FULL * samples:
 		frames -= 1
 		time -= longest
 		late = 0.2
 	return frames / time < 59.5 or misses > samples * late
 
 
-## Takes the time between two drawn frames, and the GPU time of one in ms if it is known.
+## Takes the time between two drawn frames, and the GPU time of one in ms, or 0 if unknown.
 ## Returns the tier to use from now on.
 func observe(seconds: float, tier: int, gpu_ms := 0.0) -> int:
 	if settle > 0.0:
@@ -71,7 +71,8 @@ func observe(seconds: float, tier: int, gpu_ms := 0.0) -> int:
 	elapsed += seconds
 	samples += 1
 	longest = maxf(longest, seconds)
-	gpu += gpu_ms
+	# One unknown frame makes the whole slice unknown, which counts as a full GPU.
+	gpu += gpu_ms if gpu_ms > 0.0 else INF
 	if seconds > LATE:
 		misses += 1
 	if elapsed < SLICE:

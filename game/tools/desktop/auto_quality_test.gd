@@ -110,6 +110,11 @@ func _initialize() -> void:
 	check(play(SPORADIC, 2, 5, 17.0) == 1, "the same frames lower quality when the GPU is full")
 	guard.reset(2)
 	check(play(SPORADIC, 2, 5) == 1, "the same frames lower quality when GPU time is unknown")
+	guard.reset(2)
+	var tier := 2
+	for i in SPORADIC.size():
+		tier = guard.observe(SPORADIC[i] / 10000.0, tier, 12.1 if i % 20 else 0.0)
+	check(tier == 1, "the same frames lower quality when some GPU times are missing")
 	guard.reset(3)
 	check(play(second, 3, 60, 12.0) == 3, "a dropped frame every second holds quality with GPU time to spare")
 	guard.reset(3)
