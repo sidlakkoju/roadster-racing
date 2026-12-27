@@ -50,6 +50,7 @@ on:
       - "tools/web/reblock_pack.py"
       - "tools/godot.sh"
       - "tools/web/fetch_templates.py"
+      - "tools/web/split_pck.py"
       - "game/export_presets.cfg"
       - "game/racer.gdextension"
   workflow_dispatch:
