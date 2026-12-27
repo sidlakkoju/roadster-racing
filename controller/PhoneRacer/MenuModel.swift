@@ -1,5 +1,14 @@
+import CoreFoundation
 import Foundation
 import Observation
+
+// Godot sends the same UInt32 hash in the menu and every track chunk.
+// Rounding or clamping either copy makes a completed list look stale.
+private func trackRevision(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          let revision = UInt32(exactly: number.doubleValue) else { return nil }
+    return Int(revision)
+}
 
 struct MenuState: Equatable {
     var screen = ""
@@ -37,7 +46,7 @@ struct MenuState: Equatable {
         laps = int("laps", 3)
         graphics = int("graphics", 2)
         rev = int("rev", 0)
-        tracksRev = int("tracks_rev", -1)
+        tracksRev = trackRevision(m["tracks_rev"]) ?? -1
         build = (m["build"] as? NSNumber)?.doubleValue ?? -1
         buildText = m["build_text"] as? String ?? ""
         let info = m["info"] as? [String: Any] ?? [:]
@@ -204,6 +213,7 @@ final class MenuStore {
     @ObservationIgnored private var lastMessage = Date.distantPast
     @ObservationIgnored private var lastGameMenu = Date.distantPast
     @ObservationIgnored private var localChange = Date.distantPast
+    @ObservationIgnored private var trackEdit: (at: Date, original: [CatalogTrack])?
     @ObservationIgnored private var tracksAsked = Date.distantPast
     @ObservationIgnored private var tracksHave = -1
     @ObservationIgnored private var trackParts = TrackListAssembly<CatalogTrack>()
@@ -253,6 +263,12 @@ final class MenuStore {
                 state.tracksRev = next.tracksRev
             }
         }
+        // If the edit was lost or rejected, the host still advertises the original list.
+        if let edit = trackEdit, next.rev == server.rev, next.tracksRev == tracksHave,
+           now.timeIntervalSince(edit.at) > Self.optimisticHold {
+            gameTracks = edit.original
+            trackEdit = nil
+        }
         askForTracks()
         sketch.observe(next)
     }
@@ -262,12 +278,15 @@ final class MenuStore {
         case "sketch":
             sketch.receive(message)
         case "tracks":
-            let rev = (message["rev"] as? NSNumber)?.intValue ?? 0
+            guard let rev = trackRevision(message["rev"]) else { return }
+            // A late copy of the original list can't confirm an edit.
+            if trackEdit != nil && rev == tracksHave { return }
             let total = (message["n"] as? NSNumber)?.intValue ?? 0
             let offset = (message["o"] as? NSNumber)?.intValue ?? 0
             let part = (message["tracks"] as? [[String: Any]] ?? []).compactMap(entry)
             if let all = trackParts.receive(part, at: offset, total: total, revision: rev) {
                 if gameTracks != all { gameTracks = all }
+                trackEdit = nil
                 tracksHave = rev
             }
         default:
@@ -386,11 +405,20 @@ final class MenuStore {
         go(to: Self.draw)
     }
 
+    private func beginTrackEdit() {
+        // Keep the last confirmed list across consecutive local edits.
+        if let original = trackEdit?.original ?? gameTracks {
+            trackEdit = (Date(), original)
+        }
+    }
+
     func renameTrack(_ id: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if let i = gameTracks?.firstIndex(where: { $0.id == id }) {
-            gameTracks?[i].name = String(trimmed.prefix(32))
+        let displayName = String(trimmed.prefix(32))
+        if let i = gameTracks?.firstIndex(where: { $0.id == id }), gameTracks?[i].name != displayName {
+            beginTrackEdit()
+            gameTracks?[i].name = displayName
         }
         link.sendCommand(["op": "menu_track_rename", "id": id, "name": trimmed])
     }
@@ -401,7 +429,10 @@ final class MenuStore {
             state.track = fallback
             state.facts = []
         }
-        gameTracks?.removeAll { $0.id == id }
+        if gameTracks?.contains(where: { $0.id == id }) == true {
+            beginTrackEdit()
+            gameTracks?.removeAll { $0.id == id }
+        }
         link.sendCommand(["op": "menu_track_delete", "id": id])
     }
 
