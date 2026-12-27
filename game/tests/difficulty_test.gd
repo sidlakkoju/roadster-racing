@@ -41,11 +41,13 @@ func _run() -> void:
 		for style: String in STYLES:
 			if style in ["boost", "fly"] and car != "roadster":
 				continue
-			if OS.get_environment("ONLY") in ["", "kids:" + style]:
+			# The whole set is ONLY=all. By default run the hardest ones, inside the five minutes a test gets.
+			var hardest := style == "random" or (car == "roadster" and style in ["left", "fly"])
+			if OS.get_environment("ONLY") in ["all", "kids:" + style] or (OS.get_environment("ONLY") == "" and hardest):
 				await _race(car, "kids", style)
-		if OS.get_environment("ONLY") in ["", "easy"]:
+		if OS.get_environment("ONLY") in ["all", "easy"] or (OS.get_environment("ONLY") == "" and car == "roadster"):
 			await _race(car, "easy", "flat out")
-	if OS.get_environment("ONLY") == "":
+	if OS.get_environment("ONLY") in ["", "all"]:
 		await _rescue()
 		await _gas()
 		await _standard()
