@@ -23,6 +23,22 @@ const SLOW: Array[int] = [
 	191, 186, 196, 189, 192, 189, 193, 190, 192, 191, 193, 192, 194, 192, 188, 172, 188, 194, 191, 191,
 	194, 192, 194, 181, 185, 194, 194, 194, 193, 184, 175, 190, 192, 190, 192, 192, 192, 202, 193, 190,
 ]
+# Recorded at 7040x3960 on Default with two processor threads: a graphics card with room to
+# spare (12 ms) and a few late frames while shaders compiled. Lower quality froze it for 37 s.
+const SPORADIC: Array[int] = [
+	132, 133, 139, 176, 148, 166, 165, 166, 171, 161, 170, 166, 171, 163, 167, 164, 168, 168, 165, 165,
+	166, 168, 167, 170, 166, 280, 130, 131, 130, 162, 166, 167, 169, 164, 168, 165, 192, 142, 212, 133,
+	153, 167, 186, 150, 166, 166, 168, 166, 167, 198, 139, 164, 164, 223, 131, 145, 217, 133, 150, 169,
+	168, 165, 217, 133, 151, 188, 145, 166, 193, 148, 159, 167, 167, 769, 139, 133, 147, 130, 131, 185,
+	132, 133, 132, 134, 169, 164, 216, 135, 150, 166, 168, 166, 166, 190, 145, 167, 167, 164, 165, 188,
+	148, 168, 164, 170, 164, 474, 133, 132, 132, 134, 128, 135, 188, 134, 133, 135, 143, 166, 168, 215,
+	133, 155, 166, 166, 199, 133, 198, 134, 168, 167, 172, 165, 186, 163, 147, 168, 166, 167, 166, 214,
+	130, 156, 166, 167, 167, 169, 207, 131, 161, 165, 167, 170, 583, 128, 129, 127, 130, 142, 180, 130,
+	128, 152, 170, 167, 164, 194, 142, 253, 130, 127, 155, 200, 136, 163, 169, 169, 164, 190, 149, 161,
+	170, 165, 163, 169, 242, 140, 128, 158, 164, 168, 180, 155, 166, 167, 165, 166, 195, 140, 1771, 127,
+	302, 125, 129, 129, 127, 130, 124, 135, 151, 130, 128, 159, 167, 166, 180, 155, 165, 165, 167, 167,
+	167, 224, 128, 147, 171, 167, 163, 166, 167, 166, 169,
+]
 
 var guard := preload("auto_quality.gd").new()
 var failures := 0
@@ -37,12 +53,12 @@ func sample(tier: int, fps: float) -> int:
 
 
 ## Plays recorded frame times over and over, following Auto's choices, and returns the last tier.
-func play(trace: Array, tier: int, seconds: float) -> int:
+func play(trace: Array, tier: int, seconds: float, gpu := 0.0) -> int:
 	var t := 0.0
 	var i := 0
 	while t < seconds:
 		var frame: float = trace[i % trace.size()] / 10000.0
-		tier = guard.observe(frame, tier)
+		tier = guard.observe(frame, tier, gpu)
 		t += frame
 		i += 1
 	return tier
@@ -88,4 +104,19 @@ func _initialize() -> void:
 		second.append(167)
 	check(play(second, 3, 10) == 2, "a dropped frame every second lowers quality")
 	check(play(JITTER, 2, 60) == 2, "a rejected tier isn't tried again")
+	guard.reset(2)
+	check(play(SPORADIC, 2, 120, 12.1) == 2, "a recorded race with GPU time to spare and a few late frames holds quality")
+	guard.reset(2)
+	check(play(SPORADIC, 2, 5, 17.0) == 1, "the same frames lower quality when the GPU is full")
+	guard.reset(2)
+	check(play(SPORADIC, 2, 5) == 1, "the same frames lower quality when GPU time is unknown")
+	guard.reset(3)
+	check(play(second, 3, 60, 12.0) == 3, "a dropped frame every second holds quality with GPU time to spare")
+	guard.reset(3)
+	check(play(second, 3, 10, 17.0) == 2, "a dropped frame every second lowers quality when the GPU is full")
+	for trace: Array in [SLOW, [173], [83, 250], [333, 167, 167, 167, 167, 167, 167, 167, 167, 167, 167, 167]]:
+		guard.reset(3)
+		check(play(trace, 3, 5, 8.0) == 2, "slowness that lasts lowers quality with GPU time to spare (%.1f ms)" % (trace[0] / 10.0))
+	guard.reset(3)
+	check(play([10000], 3, 9, 8.0) == 2, "a machine at 1 FPS lowers quality with GPU time to spare")
 	quit(int(failures > 0))

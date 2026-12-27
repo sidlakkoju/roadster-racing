@@ -13,11 +13,17 @@ const LIMIT := int(WINDOW / SLICE) * SLOW
 # Halfway between 60 Hz and the next step on a 120 Hz display (25 ms). Frames a
 # little over 16.7 ms are timing jitter when the slice still averages 60.
 const LATE := 1.25 / 60.0
+# Below this GPU time a frame, in ms, the graphics card keeps up with 60 FPS, so lower
+# quality hardly helps. A few late frames then come from other work, such as shaders
+# still compiling. Only slowness that lasts through the slice counts.
+const GPU_FULL := 15.0
 var settle := WINDOW
 var ceiling := 0
 var elapsed := 0.0
 var samples := 0
 var misses := 0
+var longest := 0.0
+var gpu := 0.0
 var score := 0
 var clean := 0
 var limited := false
@@ -40,21 +46,37 @@ func _next_slice() -> void:
 	elapsed = 0.0
 	samples = 0
 	misses = 0
+	longest = 0.0
+	gpu = 0.0
 
 
-## Takes the time between two drawn frames. Returns the tier to use from now on.
-func observe(seconds: float, tier: int) -> int:
+func _slow() -> bool:
+	var frames := samples
+	var time := elapsed
+	var late := 0.05
+	if samples > 1 and gpu > 0.0 and gpu < GPU_FULL * samples:
+		frames -= 1
+		time -= longest
+		late = 0.2
+	return frames / time < 59.5 or misses > samples * late
+
+
+## Takes the time between two drawn frames, and the GPU time of one in ms if it is known.
+## Returns the tier to use from now on.
+func observe(seconds: float, tier: int, gpu_ms := 0.0) -> int:
 	if settle > 0.0:
 		# A long freeze is still only one frame of warm-up.
 		settle -= minf(seconds, SLICE)
 		return tier
 	elapsed += seconds
 	samples += 1
+	longest = maxf(longest, seconds)
+	gpu += gpu_ms
 	if seconds > LATE:
 		misses += 1
 	if elapsed < SLICE:
 		return tier
-	var slow := samples / elapsed < 59.5 or misses > samples * 0.05
+	var slow := _slow()
 	_next_slice()
 	score = score + SLOW if slow else maxi(0, score - 1)
 	clean = 0 if slow else clean + 1

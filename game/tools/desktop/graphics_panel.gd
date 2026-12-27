@@ -75,6 +75,8 @@ func _ready() -> void:
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 	get_window().size_changed.connect(_resize_scene)
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
+	if not _scripted:
+		RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), true)
 	_resize_scene.call_deferred()
 	if drive.carried_settings == null and not _scripted:
 		_restore_display.call_deferred()
@@ -174,7 +176,8 @@ func _update(_delta: float) -> void:
 		return
 	if _drawn == _last_frame:
 		return
-	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier) if _last_frame else tier
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(get_tree().root.get_viewport_rid())
+	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier, gpu) if _last_frame else tier
 	_last_frame = _drawn
 	if next != tier:
 		_wanted = next
