@@ -70,7 +70,10 @@ func _run() -> void:
 	_check(_panes().size() == 3, "a race keeps the panes")
 	drive.menu.open("car")
 	await _ticks(3)
-	_check(not drive.split.active and _panes().is_empty() and not root.disable_3d, "the menu has the whole screen")
+	_check(_panes().size() == 3 and drive.split.garage_shown and drive.picking_cars(), "the garage has a pane for each player")
+	drive.menu.set_screen("track")
+	await _ticks(3)
+	_check(not drive.split.active and _panes().is_empty() and not root.disable_3d, "the rest of the menu has the whole screen")
 	SplitDebug.players = 0
 	for p in drive.players.list:
 		p.seen = -1

@@ -5,6 +5,8 @@ const AI_LEVELS := AiSkill.LEVEL_NAMES
 const SCREENS := ["car", "track", "mode"]
 ## The drawing screen opens from the track step; it is not one of the numbered steps.
 const DRAW := "draw"
+## The phone's name for the car step while several players pick (SplitGarage).
+const SPEC := "spec"
 ## How long the track choice has to rest before the scene is rebuilt around it, so
 ## stepping through the list doesn't rebuild every track on the way.
 const REBUILD_DELAY := 0.6
@@ -601,6 +603,42 @@ func _send_sketch(ip: String, port: int, extra := {}) -> void:
 	drive.receiver.send_message(ip, port, TYPE_TRACKS, JSON.stringify(body).to_utf8_buffer())
 
 
+## The panel for the phone of player `index + 1`. Players 2 to 4 only pick their car.
+func player_screen(index: int) -> String:
+	if index == 0:
+		return phone_screen()
+	return SPEC if drive.picking_cars() and not drive.settings_panel.visible and drive.garage.has_player(index) else ""
+
+
+## Reads what the other players' phones pressed. Everything but their own garage is
+## dropped: a delayed Select mustn't reach the next screen.
+func _take_player_commands() -> void:
+	for p in drive.players.list:
+		if p.index == 0:
+			continue
+		for command: Dictionary in p.receiver.take_commands():
+			var msg: Variant = JSON.parse_string(command["body"])
+			if msg is Dictionary and msg.get("op") == "menu_nav" and msg.get("panel") == SPEC and player_screen(p.index) == SPEC:
+				drive.garage.navigate(p.index, String(msg.get("action", "")), bool(msg.get("held", false)))
+
+
+## Changes what one player drives (PlayerSpec.step), and saves it.
+func step_spec(index: int, key: String, dir: int) -> void:
+	if index == 0:
+		step(key, dir)
+		return
+	settings().spec(index).step(key, dir)
+	_save_in = SAVE_DELAY
+
+
+func pick_spec(index: int, key: String, i: int) -> void:
+	if index == 0:
+		set_value(key, i)
+		return
+	settings().spec(index).pick(key, i)
+	_save_in = SAVE_DELAY
+
+
 # The phone follows the topmost panel. An empty screen means driving.
 func phone_screen() -> String:
 	if drive.roadster_console != null:
@@ -620,6 +658,8 @@ func phone_screen() -> String:
 			return String(drive.menu_ui.dialog["kind"])
 		if screen != DRAW and (drive.menu_ui.pair_open or drive.menu_ui.phone_open):
 			return "pair" if drive.menu_ui.pair_open else "phone"
+		if drive.picking_cars():
+			return SPEC
 		if drive.showroom.rims_open:
 			return "rims"
 		if drive.showroom.lineup:
@@ -775,6 +815,7 @@ func _send_to(ip: String, port: int) -> void:
 
 
 func _process(delta: float) -> void:
+	_take_player_commands()
 	if _rebuild_in > 0.0:
 		_rebuild_in -= delta
 		if _rebuild_in <= 0.0:

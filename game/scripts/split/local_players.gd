@@ -176,8 +176,8 @@ func _set_playing(p: LocalPlayer, on: bool) -> void:
 func _build(p: LocalPlayer) -> void:
 	p.car = Car.new()
 	p.car.name = "Player%d" % (p.index + 1)
-	p.car.definition = drive.car.definition
-	p.car.tuning = drive.car.tuning
+	p.car.definition = drive.race.settings.spec(p.index).def()
+	p.car.tuning = drive.car.tuning if p.car.definition == drive.car.definition else p.car.definition.load_tuning()
 	p.car.track = drive.track
 	add_child(p.car)
 	p.feedback = CarFeedback.new()
@@ -217,17 +217,18 @@ func _build(p: LocalPlayer) -> void:
 	add_child(p.guard)
 
 
-## The same car as player 1 with the same setup, in the colour of the player's tag.
+## The car the player picked in the garage. In the same car as player 1 it also shares the
+## setup they are tuning.
 func _dress(p: LocalPlayer) -> void:
 	var main := drive.car
-	if p.car.definition != main.definition:
-		p.car.set_definition(main.definition)
-	if p.car.tuning != main.tuning:
+	var spec := drive.race.settings.spec(p.index)
+	if p.car.definition != spec.def():
+		p.car.set_definition(spec.def())
+	if p.car.definition == main.definition and p.car.tuning != main.tuning:
 		p.car.tuning = main.tuning
 	p.car.help = main.help
 	p.car.apply_tuning()
-	p.car.set_paint(p.color())
-	p.car.set_rims(drive.race.settings.rims_for(main.definition.id))
+	spec.dress(p.car)
 	p.car.set_rain(main._rain)
 
 

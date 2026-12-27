@@ -28,6 +28,8 @@ var players: LocalPlayers
 ## these have no types and stay null there.
 var split
 var split_debug
+## The SplitGarage, or null like the split view.
+var garage
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
@@ -1049,6 +1051,9 @@ func _build_menu() -> void:
 	ui.add_child(hud_layout)
 	ui.move_child(tuning_panel, -1)
 	if players.can_split():
+		garage = load("res://scripts/split/desktop/split_garage.gd").new()
+		garage.drive = self
+		add_child(garage)
 		var toasts: Control = load("res://scripts/split/desktop/player_toasts.gd").new()
 		toasts.name = "PlayerToasts"
 		toasts.set("drive", self)
@@ -1058,6 +1063,11 @@ func _build_menu() -> void:
 		split_debug.drive = self
 		ui.add_child(split_debug)
 	tuning_panel.visibility_changed.connect(_tuning_changed)
+
+
+## Several players are picking their cars, each in their own part of the screen.
+func picking_cars() -> bool:
+	return garage != null and garage.active
 
 
 func _wants_menu() -> bool:

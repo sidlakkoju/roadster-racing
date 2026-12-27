@@ -35,6 +35,8 @@ func _say(p: LocalPlayer, here: bool) -> void:
 	if here and drive.race.in_race() and not p.playing:
 		message = "%s joins at the next start" % p.title()
 	_dot = p.color()
+	if here and drive.menu.active and drive.menu.screen != "car":
+		message = "%s joined. Go back to Car to pick theirs" % p.title()
 	if drive.menu.active:
 		drive.menu_ui.toast(message)
 	else:

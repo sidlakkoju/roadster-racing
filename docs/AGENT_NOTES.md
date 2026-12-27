@@ -10,6 +10,7 @@ Read this before your first change. The workflow is in [CONTRIBUTING.md](../CONT
 ## Phone
 
 - **Phone protocol compatibility.** The phone and the game are updated independently, so every change must stay compatible both ways. Old packet sizes keep working, and unknown commands are ignored. The format is defined in `game/scripts/input/phone_receiver.gd` and `controller/PhoneRacer/ControllerLink.swift`.
+- **Players 2 to 4 have one panel.** Their phones get `nav: "spec"` while they pick a car in the split-screen garage, and `menu_nav` for that panel is the only command the game takes from them.
 - **Keep UDP packets under about 1.2 KB.** Larger ones fragment over Wi-Fi and get lost; the tuning reply is chunked for this reason.
 - **Use `PHONE_RACER_PORT=0` for test runs.** Otherwise a test run takes UDP port 47800 from a running game, and the phone stops controlling it.
 

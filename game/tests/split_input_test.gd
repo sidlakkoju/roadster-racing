@@ -298,7 +298,20 @@ func _drive_scene() -> void:
 	await _for(100)
 	_check(drive.menu.active, "player 1's phone opens the menu")
 	await _for(60)
+	_check(two.state().get("nav") == "spec", "where player 2's phone gets the arrows to pick a car")
+	var mine := drive.menu.car_index()
+	two.command({"op": "menu_nav", "panel": "spec", "action": "right"})
+	two.command({"op": "menu_start"})
+	await _for(100)
+	var picked := drive.race.settings.spec(1).car
+	_check(picked != mine and drive.menu.car_index() == mine, "which change only player 2's car")
+	_check(drive.menu.active and drive.menu.screen == "car", "and nothing else in the menu")
+	drive.menu.set_screen("track")
+	await _for(100)
 	_check(two.state().get("nav") == "" and String(two.state().get("camera")).contains("player 1"), "player 2's phone says who it waits for")
+	two.command({"op": "menu_nav", "panel": "spec", "action": "right"})
+	await _for(60)
+	_check(drive.race.settings.spec(1).car == picked, "and a late press changes nothing")
 
 	one.sending = false
 	await _for(700)

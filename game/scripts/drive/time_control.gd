@@ -295,8 +295,9 @@ func _send_state(delta: float) -> void:
 			_send(p.index, p.receiver, delta * OTHERS_STRIDE, _state_for(p))
 
 
-## Players 2 to 4 keep the driving controls: `nav` is empty even while player 1 is in the
-## menu, and without `menu` the app turns off its Main menu button.
+## Players 2 to 4 get the arrow pad only to pick their car. Elsewhere they keep the driving
+## controls: `nav` is empty even while player 1 is in the menu, and without `menu` the app
+## turns off its Main menu button.
 func _state_for(p: LocalPlayer) -> Dictionary:
 	var driving := p.playing and not drive.menu.active
 	var view := "Waiting for player 1" if drive.menu.active else "In the next race"
@@ -306,7 +307,7 @@ func _state_for(p: LocalPlayer) -> Dictionary:
 		"flight_stick": true,
 		"absolute_roll": true,
 		"paused": paused,
-		"nav": "",
+		"nav": drive.menu.player_screen(p.index),
 		"history": 0.0,
 		"race": drive.race.in_race(),
 		"camera": p.camera.mode_name() if driving else view,

@@ -134,6 +134,8 @@ func cars() -> Array:
 	for c: Car in _parked.values():
 		if c.visible:
 			out.append(c)
+	if drive.garage != null:
+		out.append_array(drive.garage.cars())
 	for c in grid_cars:
 		if c.visible:
 			out.append(c)
@@ -296,6 +298,9 @@ func _process(delta: float) -> void:
 		display.set_rims(drive.menu.settings().rims_for(display.definition.id) if drive.menu.active else drive.car.rim_style)
 	if display != null and display.visible:
 		display.animate_parked(delta)
+	if drive.picking_cars():
+		_lend_display()
+		return
 	var screen := "car" if drive.tuning_panel.visible else drive.menu.screen
 	var target := camera.global_transform
 	var at_cars := screen == "car"
@@ -325,6 +330,20 @@ func _process(delta: float) -> void:
 		var ease := 12.0 if at_cars and _at_cars else CAMERA_EASE
 		camera.global_transform = camera.global_transform.interpolate_with(target, 1.0 - exp(-delta * ease))
 	_at_cars = at_cars
+
+
+## Several players pick their cars (SplitGarage): player 1's is the display car, which it
+## places and films. Only that one stays here.
+func _lend_display() -> void:
+	lineup = false
+	rims_open = false
+	key_light.visible = false
+	_show_grid(0)
+	for c: Car in _parked.values():
+		c.visible = false
+	camera.global_transform = drive.garage.first_view()
+	_at_cars = false
+	_snap = true
 
 
 func car_at(index: int) -> Car:
@@ -485,8 +504,10 @@ func _grid() -> Transform3D:
 	var pole := grid_slot(drive.track, 0)
 	_place(display, pole[0], pole[1])
 	_show_grid(slots - 1)
+	# The other players stand next to player 1, as in the race.
+	var others: int = drive.garage.line_up() if drive.garage != null else 0
 	for k in mini(slots - 1, grid_cars.size()):
-		var slot := grid_slot(drive.track, k + 1)
+		var slot := grid_slot(drive.track, k + 1 + others)
 		_place(grid_cars[k], slot[0], slot[1])
 	var view := grid_view(drive.track, sin(_t * 0.15) * 0.8)
 	return Transform3D(Basis.looking_at(view[1] - view[0], Vector3.UP), view[0])

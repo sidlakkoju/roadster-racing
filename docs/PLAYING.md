@@ -153,6 +153,8 @@ On desktop, up to four phones can share one computer, each with its own car.
 2. Click **Phone** at the top of the menu, or pause, and choose **Add a player**.
 3. Scan the same code with the next phone.
 
+**Choosing cars:** on the **Car** screen everyone gets their own part of the screen and picks a car, paint, rims and brakes with their own phone's arrows. Press **Select** on **Ready** when you are done, and **Back** to change your mind. Once everyone is ready, player 1 picks the track and mode. Each player's choices are kept for next time. Two players in the same car share its tuning, which player 1 sets with **Tune**. To change cars later, go back to **Car** in the menu.
+
 New players join a free drive at once and a race at its next start. **Settings → Split screen** sets the layout. Rewind is off while several people play. **F4** opens a panel to try layouts without phones.
 
 ## Settings and HUD layout
