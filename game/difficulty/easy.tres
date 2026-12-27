@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DifficultyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/race/difficulty_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+title = "Easy"
+blurb = "Helps you steer and brake"
+opponent_level = 1.0
+opponent_speed = 0.85
+steering_help = 0.25
+stay_on_track = 0.7
+braking_help = 0.8
+corner_grip = 0.8
+rescue_after = 6.0
+fly_height = 5.0
+force_aids_enabled = 1.0
+show_line_enabled = 1.0

@@ -58,6 +58,9 @@ class Wheel:
 
 var track: RaceTrack
 
+## The player's difficulty, which can add grip and driving aids. Null for everyone else.
+var help: DifficultyPreset
+
 var input_steer := 0.0
 var input_throttle := 0.0
 var input_brake := 0.0
@@ -117,6 +120,12 @@ var _model: CarModel
 var _fan_scale := 1.0
 var _kickup: Kickup
 var _soaked := false
+var _gas_low := false
+## Easy flying lands below the first of these (kg) and lifts again above the second.
+const GAS_LOW := 80.0
+const GAS_BACK := 160.0
+## Easy flying: the sideways push a turn may ask for (m/s²).
+const EASY_PUSH := 10.0
 ## Seconds a car that has been in deep water stays beaded with it.
 const SOAKED_FOR := 20.0
 var _lights: CarLights
@@ -177,7 +186,7 @@ func apply_tuning() -> void:
 	mass = tuning.mass
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, tuning.com_height, -tuning.com_forward)
-	_core.set_tuning(tuning)
+	_core.set_tuning(help.fit(tuning) if help != null else tuning)
 	inertia = _core.inertia()
 	var hull := CarHull.shape_for(definition, tuning)
 	if hull != null:
@@ -308,6 +317,55 @@ func pilot_input(boost: bool, fly: bool, rates: Vector3, tune: Dictionary, contr
 		tune.lift, tune.response, coast, tune.margin, tune.braking, tune.touchdown, tune.leveling)
 
 
+func easy_flying() -> bool:
+	return help != null and help.fly_height > 0.0
+
+
+## Flies level at the difficulty's fly_height, turning right at `turn` rad/s and holding
+## `pace` m/s. Without Fly it sinks gently, steering all the way to the ground.
+func fly_easily(boost: bool, fly: bool, turn: float, pace: float, tune: Dictionary) -> void:
+	# Come down while there is still gas to land with.
+	var gas: float = _core.nitrogen_kg()
+	_gas_low = gas < (GAS_BACK if _gas_low else GAS_LOW)
+	var landing := not fly or _gas_low
+	fly = gas > 1.0 and (not landing or wheels.all(func(w: Wheel) -> bool: return not w.grounded))
+	var easy := tune.duplicate()
+	easy.merge({"response": 16.0, "coast": 100.0, "margin": 5.0, "braking": 9.0, "touchdown": 0.4, "leveling": 6.0}, true)
+	var rates := Vector3.ZERO
+	if fly:
+		_ray.from = global_position + Vector3.UP * 0.5
+		_ray.to = global_position + Vector3.DOWN * 250.0
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		var up := global_basis.y
+		var ahead := -global_basis.z.slide(Vector3.UP).normalized()
+		var side := ahead.cross(Vector3.UP)
+		var room: float = help.fly_height if hit.is_empty() else global_position.y - hit.position.y
+		if landing:
+			# Meet the road pointing the way the car is going.
+			var along := linear_velocity.dot(ahead)
+			if along > 3.0:
+				turn += 2.0 * atan2(linear_velocity.dot(side), along)
+		# Turn, stop any sideways drift and reach the pace.
+		var forward := linear_velocity.dot(ahead)
+		var push := side * clampf(turn * forward - 3.0 * linear_velocity.dot(side), -EASY_PUSH * 1.6, EASY_PUSH * 1.6)
+		push += ahead * clampf((pace - forward) * 1.5, -12.0, 3.0)
+		# Lean a little, for looks. A force makes up the rest, so the car goes where it is told.
+		var want := (Vector3.UP * 9.8 + push.limit_length(EASY_PUSH) * (0.35 * clampf(room - 0.6, 0.0, 1.0))).normalized()
+		var axis := up.cross(want)
+		var world := Vector3.DOWN * turn
+		if axis.length() > 0.001:
+			world += axis.normalized() * up.angle_to(want) * 6.0
+		rates = global_basis.inverse() * world
+		var climb := 0.0 if hit.is_empty() else clampf((help.fly_height - room) * 1.5, -4.0, 5.0)
+		if landing:
+			climb = -clampf(room, 0.8, 3.0)
+		var lift := mass * clampf(9.8 + 5.0 * (climb - linear_velocity.y), 0.0, 30.0) / maxf(up.y, 0.4)
+		apply_central_force(mass * push - (up * lift).slide(Vector3.UP))
+		easy.lift = (lift + _core.aero_load().x + _core.aero_load().y) * 0.001
+	# The jets would outrun the steering in the air.
+	pilot_input(boost and (not fly or speed < pace + 8.0), fly, rates, easy, true)
+
+
 func _jet_nozzles() -> Array[Node3D]:
 	var nozzles: Array[Node3D] = []
 	for suffix in ["down_fl", "down_fr", "down_rl", "down_rr", "rear_1", "rear_2", "rear_3", "rear_4", "yaw_l", "yaw_r"]:
@@ -412,6 +470,8 @@ func _physics_process(delta: float) -> void:
 	if fans != _fan_scale:
 		_fan_scale = fans
 		_core.set_fan_scale(fans)
+	if help != null and help.copv_refill > 0.0:
+		_core.top_up(delta / help.copv_refill)
 	var o := _core.step(delta, global_transform, linear_velocity, angular_velocity, center_of_mass, _inputs, _hits)
 	apply_central_force(Vector3(o[0], o[1], o[2]))
 	apply_torque(Vector3(o[3], o[4], o[5]))

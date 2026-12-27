@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="DifficultyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/race/difficulty_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+title = "Kids"
+blurb = "Just steer. The car does the rest"
+opponent_level = 1.0
+opponent_speed = 0.65
+steering_help = 0.85
+stay_on_track = 1.0
+braking_help = 1.0
+corner_grip = 0.6
+top_speed = 160.0
+auto_throttle_enabled = 1.0
+rescue_after = 3.0
+extra_grip = 0.15
+copv_refill = 10.0
+fly_height = 4.0
+force_aids_enabled = 1.0
+show_line_enabled = 1.0

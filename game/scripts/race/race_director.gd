@@ -64,6 +64,10 @@ func _ready() -> void:
 	SpeedUnits.apply(settings.units)
 
 
+func difficulty() -> DifficultyPreset:
+	return DifficultyPreset.named(settings.difficulty)
+
+
 ## Give the planner the same asphalt limit as the contact solver. Keep the
 ## actual setup dry so every wheel can mix kerb, asphalt and grass separately.
 static func planning_tuning(tuning: CarTuning, wet_pavement: bool) -> CarTuning:
@@ -302,6 +306,7 @@ func _apply(o: PackedFloat64Array) -> void:
 	var finished_count := int(o[6])
 	var header: int = NativeRace.OUT_HEADER
 	var stride: int = NativeRace.OUT_STRIDE
+	var pace := 1.0 if hot_lap else difficulty().opponent_speed
 	for c in competitors:
 		var b := header + c.id * stride
 		if b + stride > o.size():
@@ -321,6 +326,9 @@ func _apply(o: PackedFloat64Array) -> void:
 		c.v_s = o[b + 9]
 		c.v_d = o[b + 10]
 		c.pace = o[b + 11]
+		if pace < 1.0 and c.driver != null and not c.is_player:
+			var most := line.line_v[c.idx] * pace
+			car.input_throttle = minf(car.input_throttle, clampf((most - car.speed) * 0.35 + 0.1, 0.0, 1.0))
 		c.crossings = int(o[b + 12])
 		c.progress = o[b + 13]
 		c.position = int(o[b + 14])

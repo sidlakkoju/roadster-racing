@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="DifficultyPreset" format=3]
+
+[ext_resource type="Script" path="res://scripts/race/difficulty_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+title = "Expert"
+blurb = "No driving help, fastest rivals"
+opponent_level = 5.0

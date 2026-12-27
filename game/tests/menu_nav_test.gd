@@ -174,10 +174,10 @@ func _mode() -> void:
 	await _press("left")
 	_check(menu.mode() == "race" and ui.mode_focus == "race", "Left and Right don't move through the modes")
 	var seen := []
-	for i in modes.size() + 5:
+	for i in modes.size() + 6:
 		seen.append(ui.mode_focus if _row() == "mode" else _row())
 		await _press("down")
-	_check(seen == modes + ["ai_level", "opponents", "laps", "lighting", "next"], "Down visits every row once, top to bottom: %s" % ", ".join(seen))
+	_check(seen == modes + ["difficulty", "ai_level", "opponents", "laps", "lighting", "next"], "Down visits every row once, top to bottom: %s" % ", ".join(seen))
 	_check(_row() == "next" and menu.mode() == "race", "stops at Start and leaves the mode alone")
 	await _press("up", 3)
 	await _press("right")
@@ -186,11 +186,11 @@ func _mode() -> void:
 	_check(int(menu.settings().opponents) == 3, "Left lowers it")
 	await _press("select")
 	_check(_row() == "next" and menu.active, "Select on an option goes to Start and doesn't start yet")
-	await _press("up", 4 + modes.size() - 1)
+	await _press("up", 5 + modes.size() - 1)
 	_check(_row() == "mode" and ui.mode_focus == modes[1], "Up goes back into the modes")
 	await _press("select")
 	_check(menu.mode() == modes[1] and menu.active and menu.screen == "mode", "Select picks the mode and stays on the screen")
-	await _press("down", modes.size() - 1)
+	await _press("down", modes.size())
 	_check(_row() == "lighting", "the rows below follow the new mode")
 	menu.set_value("mode", "race")
 	menu.set_value("lighting", 0)
