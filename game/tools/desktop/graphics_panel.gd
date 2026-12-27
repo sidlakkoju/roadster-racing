@@ -6,11 +6,23 @@ enum { PRESET, RAYS, DISPLAY, RESOLUTION, VSYNC, LIMIT, COUNTER, UPSCALING, GENE
 const SR := 1
 const FG := 2
 const TITLES := ["Quality", "Ray tracing", "Display mode", "Resolution", "VSync", "Frame limit", "FPS counter", "Upscaling", "Frame generation"]
+const AutoQuality := preload("auto_quality.gd")
 const PITCH := 55.0
 const PANEL := Vector2(1136, 750)
+# How long a race may stay on a level that is too slow while queued shaders compile, in
+# ms. Two cores need about 40 s after the first launch. Later the freeze is worth it.
+const STEP_DOWN_WAIT := 60000
 
 # Keep the user's choice across track changes without saving to disk.
 static var _show_counter := false
+# Keep the levels Auto has ruled out at this size, or every new track tries them again.
+static var _auto: AutoQuality
+# Auto goes no higher. Path costs more and looks flatter, so it is only picked by hand.
+static var _top := Graphics.ALL_TIERS.find("rt")
+static var _last_size := Vector2i.ZERO
+# The instance IDs of the viewports whose GPU time is measured. The window outlives the
+# track, and so does this.
+static var _measured: Array[int] = []
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := PRESET
@@ -18,9 +30,18 @@ var _player := ClassDB.class_has_method(&"RenderingDevice", &"dlss_get_status")
 var _tiers := ["AUTO"]
 var _limits := [0, 60, 90, 120, 144, 165]
 var _limit_labels := []
-var _auto := preload("auto_quality.gd").new()
 var _last_frame := 0
-var _last_size := Vector2i.ZERO
+var _drawn := 0
+# The level Auto wants, or -1. Changing level freezes the picture for a moment, so a
+# higher one waits for the garage.
+var _wanted := -1
+# When to change to a lower level even if shaders are still compiling.
+var _deadline := 0
+# The empty background task queued behind the shader pipelines for this request, or -1.
+var _marker := -1
+# Markers no request waits for any more. The engine keeps a task until someone waits for
+# it, and waiting for an unfinished one blocks, so they are collected once they have run.
+static var _spent: Array[int] = []
 var _initial_window_size := Vector2i.ZERO
 var _args := NativeDevice.launch_args()
 # Benchmarks and captures set up their own window, whatever the player saved.
@@ -30,6 +51,8 @@ var _scripted := "--script" in _args or "-s" in _args
 func _init(scene: DriveScene) -> void:
 	super()
 	drive = scene
+	if _auto == null:
+		_auto = AutoQuality.new()
 
 
 func _ready() -> void:
@@ -54,6 +77,7 @@ func _ready() -> void:
 		var tier := Graphics.tier_name(index)
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 	get_window().size_changed.connect(_resize_scene)
+	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	_resize_scene.call_deferred()
 	if drive.carried_settings == null and not _scripted:
 		_restore_display.call_deferred()
@@ -117,29 +141,144 @@ func _resize_scene() -> void:
 
 
 func _reset_auto() -> void:
-	_auto.reset(Graphics.tier_count() - 1)
+	_auto.reset(mini(Graphics.tier_count() - 1, _top))
 	_last_frame = 0
+	_cancel()
+
+
+# Auto times drawn frames. Script and physics work before _update varies from frame
+# to frame, so times taken there jitter by milliseconds at a steady 60 FPS.
+func _frame_drawn() -> void:
+	_drawn = Time.get_ticks_usec()
+
+
+# The viewports that draw a race. The window draws the 3D itself, or only the HUD when a
+# lower resolution or a split screen gives the 3D viewports of its own.
+func _drawing() -> Array[Viewport]:
+	var views: Array[Viewport] = [get_tree().root]
+	if drive.split != null and drive.split.active:
+		views.append_array(drive.split.viewports())
+	elif drive.view != null:
+		views.append(drive.view.viewport)
+	return views
+
+
+# Measures the GPU time of these viewports and no others. Only Auto needs it, so a fixed
+# preset passes none and doesn't pay for it.
+func _measure_gpu(views: Array[Viewport]) -> void:
+	var ids: Array[int] = []
+	for view in views:
+		ids.append(view.get_instance_id())
+	if ids == _measured:
+		return
+	for id in _measured:
+		var gone := instance_from_id(id) as Viewport
+		if gone != null and id not in ids:
+			RenderingServer.viewport_set_measure_render_time(gone.get_viewport_rid(), false)
+	for view in views:
+		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
+	_measured = ids
+	# A viewport keeps its last time while it isn't drawn. Wait until that is replaced.
+	_last_frame = 0
+	_auto.pause()
+
+
+# The GPU time of a frame in ms, or 0 while any of its viewports has none yet.
+func _gpu_time() -> float:
+	var total := 0.0
+	for id in _measured:
+		var view := instance_from_id(id) as Viewport
+		var time := RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()) if view != null else 0.0
+		if time <= 0.0:
+			return 0.0
+		total += time
+	return total
 
 
 func _update(_delta: float) -> void:
+	_collect()
 	if _scripted or not drive.race.settings.auto_quality or Graphics.env_tier_set():
+		_cancel()
+		_measure_gpu([])
 		return
+	_measure_gpu(_drawing())
 	var output := _scene_size()
 	if _last_size != output:
 		_last_size = output
 		_reset_auto()
-	if drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
+	var tier := drive.menu.graphics_index()
+	if tier > _top and drive.menu.active:
+		# Saved on Path with Auto on. A race under way keeps it unless it is too slow.
+		_last_frame = 0
+		_auto.pause()
+		if _pipelines_ready():
+			_set_level(_top)
+		return
+	var lower := _wanted >= 0 and _wanted < tier
+	var late := lower and Time.get_ticks_msec() >= _deadline
+	if _wanted >= 0 and (lower or drive.menu.active):
+		if late or _pipelines_ready():
+			_set_level(_wanted)
+			return
+	else:
+		# A higher level waits for the next garage, and a race queues more shaders.
+		_drop_marker()
+	if lower or drive.menu.active or drive.time.paused or not get_window().has_focus() or drive.race.state != RaceDirector.State.RACING:
 		_last_frame = 0
 		_auto.pause()
 		return
-	var now := Time.get_ticks_usec()
-	var tier := drive.menu.graphics_index()
-	var next := _auto.observe((now - _last_frame) * 0.000001, tier) if _last_frame else tier
-	_last_frame = now
+	if _drawn == _last_frame:
+		return
+	var next := _auto.observe((_drawn - _last_frame) * 0.000001, tier, _gpu_time()) if _last_frame else tier
+	_last_frame = _drawn
 	if next != tier:
-		if drive.metal_rays_available():
-			drive.set_metal_rays(next >= Graphics.TIERS.find("max"))
-		drive.set_graphics(next)
+		_wanted = next
+		_deadline = Time.get_ticks_msec() + STEP_DOWN_WAIT
+	elif _auto.score > 0:
+		_wanted = -1
+
+
+# Changing level waits for every shader pipeline the engine still has queued: half a
+# minute on two cores just after the first launch. They start in order, so a task queued
+# behind them tells when they have run.
+func _pipelines_ready() -> bool:
+	if _marker < 0:
+		_marker = WorkerThreadPool.add_task(Time.get_ticks_usec)
+	if not WorkerThreadPool.is_task_completed(_marker):
+		return false
+	_drop_marker()
+	return true
+
+
+# A marker only speaks for the shaders queued before it, so no later request may use it.
+func _drop_marker() -> void:
+	if _marker >= 0:
+		_spent.append(_marker)
+		_marker = -1
+		_collect()
+
+
+static func _collect() -> void:
+	for i in range(_spent.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_spent[i]):
+			WorkerThreadPool.wait_for_task_completion(_spent[i])
+			_spent.remove_at(i)
+
+
+func _cancel() -> void:
+	_wanted = -1
+	_drop_marker()
+
+
+func _exit_tree() -> void:
+	_cancel()
+
+
+func _set_level(level: int) -> void:
+	_cancel()
+	if drive.metal_rays_available():
+		drive.set_metal_rays(level >= Graphics.TIERS.find("max"))
+	drive.set_graphics(level)
 
 
 func open() -> void:
