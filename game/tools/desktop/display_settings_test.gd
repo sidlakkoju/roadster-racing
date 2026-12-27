@@ -125,11 +125,13 @@ func _run() -> void:
 	drive.menu.active = true
 	panel._cancel()
 	# Leaving the track hands an unfinished wait to the next scene without blocking.
+	# A panel that never entered the tree hasn't given its counter to the HUD.
 	var leaving: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
 	var unfinished := pool.add_task(OS.delay_msec.bind(1500))
 	leaving.set("_marker", unfinished)
 	var left := Time.get_ticks_msec()
 	leaving._exit_tree()
+	leaving.get("counter").free()
 	leaving.free()
 	_check(Time.get_ticks_msec() - left < 500 and unfinished in panel._spent, "leaving a track doesn't wait for shaders")
 	var path := Graphics.ALL_TIERS.find("path")
@@ -150,6 +152,7 @@ func _run() -> void:
 	panel._auto.ceiling = 2
 	var rebuilt: Control = load("res://tools/desktop/graphics_panel.gd").new(drive)
 	_check(rebuilt.get("_auto").ceiling == 2, "a new scene keeps the levels Auto ruled out")
+	rebuilt.get("counter").free()
 	rebuilt.free()
 	panel._scripted = true
 	panel._select(0, panel.DISPLAY)
