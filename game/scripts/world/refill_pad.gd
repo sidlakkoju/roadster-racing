@@ -15,8 +15,10 @@ const BOX_WIDTH := 6.0
 const LAY_BY_WIDTH := 5.0
 const LAY_BY_FROM := RaceTrack.HALF_WIDTH + 0.5
 const LAY_BY_CURVATURE := 1.0 / 100.0
-## Another stretch of road closer than this pulls the barrier in over a lay-by.
+## Another stretch of road closer than this pulls the barrier in over a lay-by, or closer
+## than the second where that road has a run-off area.
 const LAY_BY_CLEAR := 26.0
+const LAY_BY_CLEAR_RUN_OFF := 46.0
 const LIFT := 0.02
 const GLOW_HEIGHT := 6.0
 ## How far the floor's glow spreads past the pad.
@@ -45,8 +47,9 @@ var _last := {}
 ## Where a track without a pit lane has room for a pad: [point index, side, inner lateral,
 ## width]. Called before the grass is planted, which leaves the spot bare. The barrier
 ## stands 2.5 m from the road along the start straight and 14 m from its centre line
-## elsewhere, so this takes the first clear verge after that straight. If there is none,
-## the pad straddles the edge of the road just past the line.
+## elsewhere, so this takes the first clear verge after that straight, away from bridges
+## and tunnels (see _by_crossing). If there is none, the pad straddles the edge of the road
+## past the line.
 static func lay_by(t: RaceTrack) -> Array:
 	var n := t.points.size()
 	var zones := t.native.zones()
@@ -54,14 +57,40 @@ static func lay_by(t: RaceTrack) -> Array:
 	while straight < n and absf(t.curvature[straight]) < TrackFurniture.STRAIGHT_CURVATURE and zones[straight * 2] == 0:
 		straight += 1
 	var reach := ceili(HALF_LENGTH / RaceTrack.SAMPLE_SPACING) + 2
+	var by_crossing := _by_crossing(t)
 	# On a track that is all corners, settle for the ground behind a kerb.
 	for kerbs: bool in [false, true]:
 		var inner := LAY_BY_FROM + (RaceTrack.CURB_WIDTH if kerbs else 0.0)
 		for i in range(straight + reach, n - straight, 4):
+			if by_crossing[i] == 1:
+				continue
 			for side: int in [1, -1]:
-				if _verge_open(t, zones, i, side, reach, kerbs) and _verge_clear(t, i, side):
+				if _verge_open(t, zones, i, side, reach, kerbs) and _verge_clear(t, zones, i, side):
 					return [i, side, inner, LAY_BY_WIDTH]
-	return [mini(10, n - 1), 1, RaceTrack.HALF_WIDTH - 2.1, 4.4]
+	var at := mini(10, n - 1)
+	for i in range(at, n - reach):
+		if by_crossing[i] == 0:
+			at = i
+			break
+	return [at, 1, RaceTrack.HALF_WIDTH - 2.1, 4.4]
+
+
+## 1 for every track point near a bridge, tunnel or flyover, on either road. The guard rail
+## runs right beside the road there: parapets and their links, the walls of a cutting, and
+## the rails that TrackStructures.flyover_blend draws in under and before a flyover.
+static func _by_crossing(t: RaceTrack) -> PackedByteArray:
+	var n := t.points.size()
+	var out := PackedByteArray()
+	out.resize(n)
+	for c in range(0, t.crossings.size(), 5):
+		var deck := int(t.crossings[c + 3]) + TrackStructures.DECK_OVERLAP + TrackStructures.LINK_POINTS
+		var flyover := int(t.crossings[c + 2]) == TrackStructures.FLYOVER
+		var over := deck + (TrackStructures.FLYOVER_TAPER if flyover else 0) + TrackFurniture.SMOOTH
+		var under := over if flyover else maxi(over, TrackStructures.TRACE_REACH + TrackFurniture.SMOOTH)
+		for road: Array in [[int(t.crossings[c]), over], [int(t.crossings[c + 1]), under]]:
+			for k in range(-road[1], road[1] + 1):
+				out[posmod(road[0] + k, n)] = 1
+	return out
 
 
 ## No run-off, kerb (unless allowed), bridge or tight bend along the pad.
@@ -75,14 +104,15 @@ static func _verge_open(t: RaceTrack, zones: PackedByteArray, i: int, side: int,
 	return true
 
 
-static func _verge_clear(t: RaceTrack, i: int, side: int) -> bool:
+static func _verge_clear(t: RaceTrack, zones: PackedByteArray, i: int, side: int) -> bool:
 	var n := t.points.size()
 	for k: int in [-14, 0, 14]:
 		var a := posmod(i + k, n)
 		var q := t.points[a] + t.tangents[a].cross(Vector3.UP).normalized() * side * TrackFurniture.BASE_DIST
 		for j in n:
 			var gap := absi(j - a)
-			if mini(gap, n - gap) > 40 and Vector2(q.x - t.points[j].x, q.z - t.points[j].z).length_squared() < LAY_BY_CLEAR * LAY_BY_CLEAR:
+			var room := LAY_BY_CLEAR if zones[j * 2] == 0 else LAY_BY_CLEAR_RUN_OFF
+			if mini(gap, n - gap) > 40 and Vector2(q.x - t.points[j].x, q.z - t.points[j].z).length_squared() < room * room:
 				return false
 	return true
 
