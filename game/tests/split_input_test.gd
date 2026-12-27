@@ -217,6 +217,12 @@ func _together() -> void:
 	phones[2].sending = false
 	await _for(700)
 	_check(_seats() == [-1, 1, -1, 3], "two drop out and the others stay %s" % [_seats()])
+	# A delayed repeat of player 3's last held pedal, with its release lost.
+	phones[2].forget()
+	phones[2].seq -= 1
+	phones[2].send()
+	await _for(30)
+	_check(phones[2].echoes == 1 and _seats() == [-1, 1, -1, 3] and receiver.seat(2).throttle == 0.0, "a duplicate is echoed without reviving a timed-out player's throttle")
 	phones[2].sending = true
 	await _for(40)
 	phones[0].sending = true

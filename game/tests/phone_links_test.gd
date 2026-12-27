@@ -83,7 +83,42 @@ func _of_type(packets: Array[PackedByteArray], type: int) -> int:
 	return packets.filter(func(p: PackedByteArray) -> bool: return p[3] == type).size()
 
 
+## Advance the arrival clock without sleeping through each dropout.
+func _timeouts() -> void:
+	var r := PhoneReceiver.new()
+	var ip := "127.0.0.1"
+	var press := _packet(0xfffffffe, 0.75, SESSION, 2)
+	var release := _packet(0xffffffff, 0.0, SESSION, 4)
+	r._take_input(press, ip, 1, 1)
+	r._take_input(release, ip, 2, 2)
+	r.drain_samples()
+	var now := 2 + r.timeout_usec + 1
+	var reply := r._take_input(press, ip, 1, now)
+	_check(reply == PhoneReceiver.TYPE_ECHO and not r._alive(now) and r._throttle == 0.0 and r._peer_port == 2, "a late Wi-Fi press is echoed but cannot undo a Bluetooth release after timeout")
+	now += r.timeout_usec + 1
+	r._take_input(release, ip, 2, now)
+	_check(not r._alive(now) and r.drain_samples().is_empty(), "a duplicate does not reconnect the phone or add an input sample")
+
+	r._take_input(_packet(0, 0.5, SESSION, 2, STANDBY), ip, 1, now + 1)
+	_check(r._alive(now + 1) and r._throttle == 0.5 and r._peer_port == 2 and r._received == 1 and r._lost == 0, "a fresh standby packet reconnects across wrap without moving replies")
+	r._take_input(_packet(0, 0.5, SESSION, 2), ip, 1, now + 2)
+	_check(r._peer_port == 1 and r._received == 1, "the chosen copy still moves replies without applying input twice")
+
+	now += r.timeout_usec + 3
+	r._take_input(_packet(0, 0.25, SESSION + 1, 2), ip, 1, now)
+	_check(r._throttle == 0.25, "a new session can start with the same sequence number")
+	now += r.timeout_usec + 1
+	r._take_input(_packet(1000, 0.25, 0), ip, 1, now)
+	now += r.timeout_usec + 1
+	r._take_input(_packet(999, 0.5, 0), ip, 1, now)
+	_check(r._throttle == 0.5, "an older phone can count back after timeout")
+	r._take_input(_packet(1, 0.75, 0), ip, 1, now + 1)
+	_check(r._throttle == 0.75, "an older phone can still restart its counter while connected")
+	r.free()
+
+
 func _run() -> void:
+	_timeouts()
 	await process_frame
 	for peer: PacketPeerUDP in [usb, lan]:
 		peer.bind(0, "127.0.0.1")

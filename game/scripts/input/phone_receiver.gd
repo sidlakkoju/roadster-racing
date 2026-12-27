@@ -609,21 +609,23 @@ func _ingest(packet: PackedByteArray, seq: int, phone_time: int, arrival: int, p
 	if peer_alive and peer != _peer:
 		_ignored += 1
 		return false
-	var new_session := not peer_alive
-	if not new_session:
+	# A linked phone keeps counting across timeouts. A late copy must not
+	# reconnect its seat and restore controls the player already released.
+	var reset_counts := not peer_alive
+	if peer_alive or (peer == _peer and _session(packet) != 0):
 		var ahead := posmod(seq - _seq, SEQ_MOD)
 		if ahead == 0:
 			return false
 		if ahead >= SEQ_HALF:
-			# A phone with a session never counts back, so there it is only a late packet.
+			# An older phone can restart its counter at the same address.
 			if SEQ_MOD - ahead > SESSION_RESET_BACKSTEP and _session(packet) == 0:
-				new_session = true
+				reset_counts = true
 			else:
 				_out_of_order += 1
 				return false
-		else:
+		elif peer_alive:
 			_lost += ahead - 1
-	if new_session:
+	if reset_counts:
 		_lost = 0
 		_out_of_order = 0
 		_ignored = 0
