@@ -308,9 +308,37 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: desktop-macos-26-intel
-      - run: |
-          ditto -x -k Roadster-Racing-macOS.zip app
+      - name: Unzip the app
+        timeout-minutes: 5
+        run: ditto -x -k Roadster-Racing-macOS.zip app
+      # GitHub keeps no log of a job that runs out of time. So if the app hangs, stop it
+      # before that, and save what every thread was doing.
+      - name: Start the app and quit
+        timeout-minutes: 6
+        run: |
           PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 arch -x86_64 "app/Roadster Racing.app/Contents/MacOS/Roadster Racing" \
-            --headless --audio-driver Dummy --log-file "$PWD/start.log" --quit-after 10
+            --headless --audio-driver Dummy --log-file "$PWD/start.log" --quit-after 10 &
+          game=$!
+          for _ in $(seq 180); do
+            kill -0 $game 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $game 2>/dev/null; then
+            echo "::error::The app was still running after 3 minutes. Its stacks are in the mac-start-hang artifact."
+            for i in 1 2; do sudo sample $game 5 -file "$PWD/sample-$i.txt" || true; done
+            sudo chmod a+r sample-*.txt || true
+            kill -9 $game
+            exit 1
+          fi
+          wait $game
           grep "Godot Engine" start.log
           ! grep "ERROR:" start.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: mac-start-hang-${{ github.run_attempt }}
+          path: |
+            start.log
+            sample-*.txt
+          if-no-files-found: ignore
+          retention-days: 7
