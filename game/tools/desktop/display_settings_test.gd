@@ -174,15 +174,31 @@ func _run() -> void:
 	leaving.get("counter").free()
 	leaving.free()
 	_check(Time.get_ticks_msec() - left < 500 and unfinished in panel._spent, "leaving a track doesn't wait for shaders")
-	var path := Graphics.ALL_TIERS.find("path")
-	if path < Graphics.tier_count():
-		var rt := load("res://tools/desktop/rt/effect.gd")
-		_check(not panel._level_ready(path) and rt._builder != null, "Path compiles on its own thread")
-		_check(root.tree_exiting.is_connected(Callable(rt, "forget")), "ray tracing passes are freed when the game closes")
+	# Auto goes no higher than Ultra RT, or than Max where nothing can be traced.
+	panel._reset_auto()
+	var rays := Graphics.tier_count() > Graphics.TIERS.size()
+	_check(Graphics.tier_name(panel._auto.ceiling) == ("rt" if rays else "max"), "Auto's highest level is Ultra RT with ray tracing and Max without")
+	var capable := Graphics._rt_capable
+	Graphics._rt_capable = false
+	panel._reset_auto()
+	_check(Graphics.tier_name(panel._auto.ceiling) == "max", "Auto stops at Max without ray tracing")
+	Graphics._rt_capable = capable
+	panel._reset_auto()
+	if rays:
+		var path := Graphics.ALL_TIERS.find("path")
+		drive.set_graphics(path)
+		prefs.auto_quality = false
+		await _frames()
+		_check(drive.menu.graphics_index() == path, "Path stays when it is picked by hand")
+		drive.menu.active = false
+		prefs.auto_quality = true
+		await _frames()
+		_check(drive.menu.graphics_index() == path, "a race saved on Path keeps it with Auto on")
+		drive.menu.active = true
 		for i in 100:
-			if not panel._level_ready(path):
+			if drive.menu.graphics_index() == path:
 				await _frames()
-		_check(rt._builder == null and rt._built.size() == 3, "Path's passes are ready")
+		_check(Graphics.tier_name(drive.menu.graphics_index()) == "rt", "the garage takes Auto from Path to Ultra RT")
 	else:
 		print("SKIP no ray tracing here")
 	for i in 100:

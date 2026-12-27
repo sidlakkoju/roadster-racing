@@ -34,10 +34,6 @@ var last_size := Vector2i.ZERO
 var failed := false
 var ready := false
 var diagnostic := 0
-# Compute passes built ahead by prepare(): file -> [shader, pipeline].
-static var _built := {}
-static var _builder: Thread
-static var _building: Array[String] = []
 
 
 func _init() -> void:
@@ -48,83 +44,17 @@ func _init() -> void:
 	access_resolved_depth = true
 
 
-static func _files(path: bool) -> Array[String]:
-	if path:
-		return ["path.glslinc", "reconstruct.glslinc", "glass.glslinc"]
-	return ["trace.glslinc", "resolve.glslinc"]
-
-
-## Compiles a level's passes on another thread, so that switching to it doesn't have to
-## wait: up to a second for Path the first time. True once they are ready. A thread of its
-## own, because a small worker pool can deadlock when shader jobs wait for each other
-## (godotengine/godot#125989).
-static func prepare(path: bool) -> bool:
-	if _builder == null:
-		if _built.has(_files(path)[0]):
-			return true
-		forget()
-		var builder := Thread.new()
-		if builder.start(_build.bind(RenderingServer.get_rendering_device(), _files(path))) != OK:
-			# No thread to spare. The switch compiles them itself.
-			return true
-		_builder = builder
-		_building = _files(path)
-		return false
-	if _builder.is_alive():
-		return false
-	_join()
-	return _built.has(_files(path)[0])
-
-
-## Frees passes no effect took. Waits for the thread if it is still compiling, so call it
-## only when the game closes.
-static func forget() -> void:
-	_join()
-	for built: Array[RID] in _built.values():
-		for i in [1, 0]:
-			if built[i].is_valid():
-				RenderingServer.get_rendering_device().free_rid(built[i])
-	_built.clear()
-
-
-static func _join() -> void:
-	if _builder != null:
-		_built = _builder.wait_to_finish()
-		_builder = null
-		_building = []
-
-
-# Runs on the builder thread: no scripts or resources may be loaded here.
-static func _build(device: RenderingDevice, files: Array[String]) -> Dictionary:
-	var built := {}
-	for file in files:
-		built[file] = _compile(device, file)
-	return built
-
-
-static func _compile(device: RenderingDevice, file: String) -> Array[RID]:
+func _compile(file: String) -> RID:
 	var source := RDShaderSource.new()
 	var code := FileAccess.get_file_as_string(ROOT + file)
 	if code.contains('#include "queries.glslinc"'):
 		code = code.replace('#include "queries.glslinc"', FileAccess.get_file_as_string(ROOT + "queries.glslinc"))
 	source.source_compute = code
-	var spirv := device.shader_compile_spirv_from_source(source)
+	var spirv := rd.shader_compile_spirv_from_source(source)
 	if not spirv.compile_error_compute.is_empty():
 		push_error(spirv.compile_error_compute)
-		return [RID(), RID()]
-	var shader := device.shader_create_from_spirv(spirv)
-	return [shader, device.compute_pipeline_create(shader) if shader.is_valid() else RID()]
-
-
-# The pass belongs to this effect from here on, which frees it in release().
-func _pass(file: String) -> Array[RID]:
-	if file in _building:
-		_join()
-	if _built.has(file):
-		var ready_pass: Array[RID] = _built[file]
-		_built.erase(file)
-		return ready_pass
-	return _compile(rd, file)
+		return RID()
+	return rd.shader_create_from_spirv(spirv)
 
 
 func _prepare() -> bool:
@@ -132,20 +62,18 @@ func _prepare() -> bool:
 	if rd == null:
 		return false
 	geometry.rd = rd
-	var files := _files(path_tracing)
-	var built := _pass(files[0])
-	trace = built[0]
-	trace_pipeline = built[1]
-	built = _pass(files[1])
-	resolve = built[0]
-	resolve_pipeline = built[1]
-	if not trace_pipeline.is_valid() or not resolve_pipeline.is_valid():
+	trace = _compile("path.glslinc" if path_tracing else "trace.glslinc")
+	resolve = _compile("reconstruct.glslinc" if path_tracing else "resolve.glslinc")
+	if not trace.is_valid() or not resolve.is_valid():
 		return false
+	trace_pipeline = rd.compute_pipeline_create(trace)
+	resolve_pipeline = rd.compute_pipeline_create(resolve)
 	var filtering := RDSamplerState.new()
 	if path_tracing:
-		built = _pass(files[2])
-		glass = built[0]
-		glass_pipeline = built[1]
+		glass = _compile("glass.glslinc")
+		if not glass.is_valid():
+			return false
+		glass_pipeline = rd.compute_pipeline_create(glass)
 		if not glass_pipeline.is_valid():
 			return false
 		filtering.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR

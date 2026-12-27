@@ -17,6 +17,8 @@ const STEP_DOWN_WAIT := 60000
 static var _show_counter := false
 # Keep the levels Auto has ruled out at this size, or every new track tries them again.
 static var _auto: AutoQuality
+# Auto goes no higher. Path costs more and looks flatter, so it is only picked by hand.
+static var _top := Graphics.ALL_TIERS.find("rt")
 static var _last_size := Vector2i.ZERO
 # The instance IDs of the viewports whose GPU time is measured. The window outlives the
 # track, and so does this.
@@ -40,8 +42,6 @@ var _marker := -1
 # Markers no request waits for any more. The engine keeps a task until someone waits for
 # it, and waiting for an unfinished one blocks, so they are collected once they have run.
 static var _spent: Array[int] = []
-# rt/effect.gd, once Auto prepares a traced level.
-var _effect: Script
 var _initial_window_size := Vector2i.ZERO
 var _args := NativeDevice.launch_args()
 # Benchmarks and captures set up their own window, whatever the player saved.
@@ -141,7 +141,7 @@ func _resize_scene() -> void:
 
 
 func _reset_auto() -> void:
-	_auto.reset(Graphics.tier_count() - 1)
+	_auto.reset(mini(Graphics.tier_count() - 1, _top))
 	_last_frame = 0
 	_cancel()
 
@@ -207,10 +207,17 @@ func _update(_delta: float) -> void:
 		_last_size = output
 		_reset_auto()
 	var tier := drive.menu.graphics_index()
+	if tier > _top and drive.menu.active:
+		# Saved on Path with Auto on. A race under way keeps it unless it is too slow.
+		_last_frame = 0
+		_auto.pause()
+		if _pipelines_ready():
+			_set_level(_top)
+		return
 	var lower := _wanted >= 0 and _wanted < tier
 	var late := lower and Time.get_ticks_msec() >= _deadline
 	if _wanted >= 0 and (lower or drive.menu.active):
-		if late or _level_ready(_wanted) and _pipelines_ready():
+		if late or _pipelines_ready():
 			_set_level(_wanted)
 			return
 	else:
@@ -229,20 +236,6 @@ func _update(_delta: float) -> void:
 		_deadline = Time.get_ticks_msec() + STEP_DOWN_WAIT
 	elif _auto.score > 0:
 		_wanted = -1
-
-
-# Compile a traced level's passes on another thread before switching to it.
-func _level_ready(level: int) -> bool:
-	var name := Graphics.tier_name(level)
-	if name not in Graphics.TRACED_TIERS:
-		return true
-	if _effect == null:
-		_effect = load("res://tools/desktop/rt/effect.gd")
-		# Not when this scene goes: a new track takes over what is compiling.
-		var forget := Callable(_effect, "forget")
-		if not get_tree().root.tree_exiting.is_connected(forget):
-			get_tree().root.tree_exiting.connect(forget)
-	return _effect.prepare(name == "path")
 
 
 # Changing level waits for every shader pipeline the engine still has queued: half a
