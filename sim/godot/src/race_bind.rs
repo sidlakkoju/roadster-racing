@@ -4,12 +4,12 @@ use godot::classes::Resource;
 use godot::prelude::*;
 use racer_core::car::Car;
 use racer_core::driver::Mode;
+use racer_core::ghost_lap::{self, GhostLap};
 use racer_core::limits::CarLimits;
 use racer_core::line::RacingLine;
 use racer_core::plan_view;
-use racer_core::race::{ghost_skill, Race, State};
+use racer_core::race::{hot_lap_skill, Race, State};
 use racer_core::rng::Rng;
-use racer_core::skill::AiSkill;
 use racer_core::track_tune::TrackTune;
 use racer_core::tuning::CarTuning;
 use std::collections::VecDeque;
@@ -408,13 +408,7 @@ impl NativeRace {
         };
         r.end_race();
         let line = r.line.clone();
-        let skill = if level >= 5.0 {
-            ghost_skill(r.tune.as_ref(), line.apexes.len())
-        } else {
-            let mut s = AiSkill::make(level, 0.0, r.tune.as_ref());
-            s.racecraft = false;
-            s
-        };
+        let skill = hot_lap_skill(level, r.tune.as_ref(), line.apexes.len());
         let mut rng = Rng::new(seed as u64);
         let id = r.add_ghost("Hot lap", line.clone(), skill, rng.randi() as u64, line.length - back, &tuning);
         r.begin_ghost_run();
@@ -600,5 +594,55 @@ impl NativeRace {
             _ => &d.plan_k,
         };
         d.plan_value(arr, s, fallback)
+    }
+}
+
+/// An AI lap for the player to race, driven in slices on the calling thread.
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+pub struct NativeGhostLap {
+    run: Option<GhostLap>,
+}
+
+#[godot_api]
+impl NativeGhostLap {
+    #[constant]
+    const STRIDE: i64 = ghost_lap::STRIDE as i64;
+    #[constant]
+    const EVERY: i64 = ghost_lap::EVERY as i64;
+
+    /// Takes the line and tune from `race` as they are now. `tuning` is the car itself,
+    /// and `plan_grip` what its driver counts on.
+    #[func]
+    fn start(&mut self, race: Gd<NativeRace>, tuning: Gd<Resource>, plan_grip: f64, wet: bool, level: f64) -> bool {
+        let race = race.bind();
+        let Some(r) = race.race.as_ref() else {
+            return false;
+        };
+        let car = read_tuning(&tuning);
+        let line = GhostLap::plan(&r.line, &car, plan_grip);
+        self.run = Some(GhostLap::new(r.track.clone(), line, r.tune.as_ref(), &car, wet, level, 1));
+        true
+    }
+
+    /// Returns true once the lap is over.
+    #[func]
+    fn step(&mut self, ticks: i64) -> bool {
+        let Some(run) = self.run.as_mut() else {
+            return true;
+        };
+        run.step(ticks.max(0) as u32);
+        run.done
+    }
+
+    /// Seconds, or -1 without a clean lap.
+    #[func]
+    fn lap(&self) -> f64 {
+        self.run.as_ref().map_or(-1.0, |r| r.lap)
+    }
+
+    #[func]
+    fn rows(&self) -> PackedFloat32Array {
+        self.run.as_ref().map_or(PackedFloat32Array::new(), |r| PackedFloat32Array::from(r.rows.as_slice()))
     }
 }

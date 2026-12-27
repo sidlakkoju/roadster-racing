@@ -194,6 +194,16 @@ pub fn ghost_skill(tune: Option<&TrackTune>, apexes: usize) -> AiSkill {
     s
 }
 
+/// The driver of a lap alone at an AI level: the tune's own at the top one.
+pub fn hot_lap_skill(level: f64, tune: Option<&TrackTune>, apexes: usize) -> AiSkill {
+    if level >= 5.0 {
+        return ghost_skill(tune, apexes);
+    }
+    let mut s = AiSkill::make(level, 0.0, tune);
+    s.racecraft = false;
+    s
+}
+
 impl Race {
     pub fn new(track: Arc<Track>, line: Arc<RacingLine>, tune: Option<TrackTune>) -> Race {
         Race {

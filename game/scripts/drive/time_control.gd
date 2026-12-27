@@ -51,6 +51,22 @@ func displayed_frame() -> int:
 	return _snapshot_at(playhead).get("frame", -1) if rewinding else -1
 
 
+## Seconds into the lap at the moment on screen, or -1 between laps.
+func shown_lap_time() -> float:
+	var clock := drive._clock
+	var start := drive._lap_start
+	# The cars are drawn between where the last tick found them and where it left them.
+	var ahead := 1.0 if get_tree().paused else Engine.get_physics_interpolation_fraction()
+	if rewinding:
+		var snap := _snapshot_at(playhead)
+		if snap.is_empty():
+			return -1.0
+		clock = snap["drive"][0]
+		start = snap["drive"][1]
+		ahead = 1.0 + maxf(playhead - float(snap["frame"]), 0.0)
+	return clock - start + ahead / TICKS if start >= 0.0 else -1.0
+
+
 func history_start_frame() -> int:
 	return frame if _history.is_empty() else _history.front()["frame"]
 

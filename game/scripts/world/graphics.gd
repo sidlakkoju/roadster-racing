@@ -792,6 +792,10 @@ static func apply_pane(viewport: Viewport, native: bool) -> void:
 		viewport.scaling_3d_scale = 1.0
 
 
+## The antialiasing blends frames together, following motion vectors.
+static var temporal := false
+
+
 static func _apply_aa(viewport: Viewport) -> void:
 	# The web FrameGuard's resolution cut sizes View3D's picture (view_output).
 	viewport.scaling_3d_scale = settings.scale
@@ -806,7 +810,7 @@ static func _apply_aa(viewport: Viewport) -> void:
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if OS.get_name() in ["macOS", "iOS"] else Viewport.SCALING_3D_MODE_FSR
 		_:
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	var temporal := false
+	temporal = false
 	match settings.aa:
 		"none":
 			pass

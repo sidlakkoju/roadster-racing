@@ -77,6 +77,8 @@ func rows() -> Array:
 	elif not Graphics.mobile() and not Graphics.web():
 		list = list.duplicate()
 		list.insert(list.find("lighting") + 1, "split_direction")
+	if drive.ghost != null and drive.ghost.offered():
+		list.insert(list.find("units"), "ghost")
 	if not _maintenance.is_empty():
 		list.insert(list.find("back"), "maintenance")
 	return list
@@ -112,7 +114,7 @@ func _act(row: String, dir: int) -> void:
 			drive.menu.set_value("frame_rate", RATES[posmod(_rate_index() + dir, RATES.size())])
 		"metal_rays":
 			drive.menu.set_metal_rays(not drive.menu.settings().metal_rays)
-		"units", "split_direction":
+		"units", "split_direction", "ghost":
 			drive.menu.step(row, dir)
 		"motion_blur":
 			drive.menu.set_value("motion_blur", 1 - drive.menu.motion_blur_index())
@@ -178,8 +180,10 @@ func _draw() -> void:
 	_fade = 1.0
 	hit(Rect2(Vector2.ZERO, size), func() -> void: pass)
 	var items := rows()
-	# Leave room for the home indicator with nine rows on the 720-high touch canvas.
-	var pitch := 60.0 if touch_ui() and "metal_rays" in items else 64.0
+	# Leave room for the home indicator with up to ten rows on the 720-high touch canvas.
+	var pitch := 64.0
+	if touch_ui() and items.size() > 8:
+		pitch = 60.0 if items.size() < 10 else 55.0
 	var h := 96.0 + items.size() * pitch + (20.0 if touch_ui() else 56.0)
 	# Keep the segment widths readable when both traced presets are available.
 	var extended := Graphics.tier_count() > Graphics.TIERS.size()
@@ -228,6 +232,10 @@ func _draw() -> void:
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Lighting", DIM.lerp(TEXT, on), 16)
 				segmented("lighting", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), LIGHT_NAMES, drive.menu.lighting_index(), _set_row.bind("lighting", i), LIGHT_PILL, 13)
+			"ghost":
+				hit(rr, func() -> void: focus = i)
+				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Ghost", DIM.lerp(TEXT, on), 16)
+				segmented("ghost", Rect2(Vector2(rr.end.x - 360, rr.position.y + 3), Vector2(356, 48)), GhostRacer.NAMES.map(func(s: String) -> String: return s.to_upper()), drive.menu.ghost_index(), _set_row.bind("ghost", i), [], 13)
 			"units":
 				hit(rr, func() -> void: focus = i)
 				caps(Vector2(rr.position.x + 16, rr.get_center().y + 6), "Speed", DIM.lerp(TEXT, on), 16)

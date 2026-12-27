@@ -190,7 +190,7 @@ func _mode() -> void:
 	_check(_row() == "mode" and ui.mode_focus == modes[1], "Up goes back into the modes")
 	await _press("select")
 	_check(menu.mode() == modes[1] and menu.active and menu.screen == "mode", "Select picks the mode and stays on the screen")
-	await _press("down", modes.size())
+	await _press("down", modes.size() + 1)
 	_check(_row() == "lighting", "the rows below follow the new mode")
 	menu.set_value("mode", "race")
 	menu.set_value("lighting", 0)

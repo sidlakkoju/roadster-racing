@@ -32,6 +32,8 @@ extends Resource
 @export var frame_rate := 0.0
 @export var track := "circuit"
 @export var mode := "race"
+## The ghost in free drive, one of GhostRacer.MODES.
+@export var ghost := "off"
 @export var units := "mph"
 ## How the screen divides between players, one of LocalPlayers.DIRECTIONS.
 @export var split_direction := "auto"

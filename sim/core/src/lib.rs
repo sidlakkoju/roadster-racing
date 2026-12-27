@@ -5,6 +5,7 @@ pub mod elevation;
 pub mod engine_audio;
 pub mod flight;
 pub mod frontier;
+pub mod ghost_lap;
 pub mod ground;
 pub mod limits;
 pub mod line;

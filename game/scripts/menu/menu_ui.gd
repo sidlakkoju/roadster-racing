@@ -14,8 +14,8 @@ const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
 
 ## Left and Right change these.
-const VALUES := ["car", "paint", "calipers", "difficulty", "ai_level", "opponents", "laps", "lighting"]
-const ROW_TITLES := {"difficulty": "Difficulty", "ai_level": "AI level", "opponents": "Opponents", "laps": "Laps", "lighting": "Lighting"}
+const VALUES := ["car", "paint", "calipers", "difficulty", "ghost", "ai_level", "opponents", "laps", "lighting"]
+const ROW_TITLES := {"difficulty": "Difficulty", "ghost": "Ghost", "ai_level": "AI level", "opponents": "Opponents", "laps": "Laps", "lighting": "Lighting"}
 
 # One square per style in Car.Rims order. The Roadster starts with two
 # brake layers so its thumbnails can follow the selected caliper paint.
@@ -124,7 +124,9 @@ func lanes() -> Array:
 func _setup_rows() -> Array:
 	if menu().mode() == "race":
 		return ["difficulty", "ai_level", "opponents", "laps", "lighting"]
-	return ["lighting"] if menu().track_id() == "playground" else ["difficulty", "lighting"]
+	if menu().track_id() == "playground":
+		return ["lighting"]
+	return ["difficulty", "ghost", "lighting"] if menu().mode() == "free" else ["difficulty", "lighting"]
 
 
 ## The columns beside a list: where an arrow goes that the lanes don't say.
@@ -248,7 +250,7 @@ func _select() -> void:
 				_pick("mode", mode_focus)
 			else:
 				menu().next()
-		"paint", "difficulty", "ai_level", "opponents", "laps", "lighting":
+		"paint", "difficulty", "ghost", "ai_level", "opponents", "laps", "lighting":
 			focus = "next"
 		"rims", "calipers", "done":
 			_close_rims()
@@ -305,7 +307,7 @@ func _focus_key() -> String:
 			return "track:" + m.track_id()
 		"mode":
 			return "mode_list:%d" % FrontEnd.MODE_NAMES.keys().find(mode_focus)
-		"difficulty", "ai_level", "opponents", "laps", "lighting":
+		"difficulty", "ghost", "ai_level", "opponents", "laps", "lighting":
 			return "row:" + String(ROW_TITLES[focus])
 	return focus
 
@@ -1164,6 +1166,8 @@ func _mode_step(p: float, live: bool) -> void:
 		match key:
 			"difficulty":
 				value = DifficultyPreset.named(s.difficulty).title
+			"ghost":
+				value = GhostRacer.NAMES[m.ghost_index()]
 			"ai_level":
 				value = AiSkill.level_name(s.ai_level)
 			"opponents":
@@ -1183,7 +1187,8 @@ func _mode_card(p: float, live: bool) -> void:
 	var def := m.car_def()
 	var race := m.mode() == "race"
 	var w := CARD_W - 20.0
-	var h := (236.0 if race else 158.0) + 2.0 * 34.0 + 30.0
+	var ghost := m.ghost_index() if m.mode() == "free" and m.track_id() != "playground" else 0
+	var h := (236.0 if race else 158.0) + (3.0 if ghost > 0 else 2.0) * 34.0 + 30.0
 	var hh := spring("mode_card_h", h, 18.0, 0.86)
 	var r := Rect2(Vector2(size.x - MARGIN - w, size.y - BOTTOM - hh), Vector2(w, hh))
 	_enter(p, r.position + Vector2(w, hh), live)
@@ -1209,6 +1214,8 @@ func _mode_card(p: float, live: bool) -> void:
 		["CAR", def.name_shown().to_upper()],
 		["TRACK", TrackCatalog.display_name(m.track_id()).to_upper()],
 	]
+	if ghost > 0:
+		lines.append(["GHOST", GhostRacer.DETAILS[ghost].to_upper()])
 	var saved := _fade
 	for l: Array in lines:
 		_fade = saved * clampf((r.end.y - y) / 24.0, 0.0, 1.0)
