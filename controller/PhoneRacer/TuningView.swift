@@ -92,6 +92,7 @@ struct TuningView: View {
             store.begin(car: menu.visible ? menu.car : nil)
             whole = true
         }
+        .onDisappear { store.close() }
         .onChange(of: store.categories) { _, cats in
             if !cats.contains(category) { category = cats.first ?? "" }
         }
