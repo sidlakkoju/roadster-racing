@@ -23,10 +23,10 @@ USE = "fork"
 
 NAME = "web_dlink_nothreads_release.zip"
 # The fork's CI built this file from the commit the tag names.
-FORK = "https://github.com/sidlakkoju/godot-dlss/releases/download/4.8-dlss.5/" + NAME
+FORK = "https://github.com/sidlakkoju/godot-dlss/releases/download/4.8-dlss.6/" + NAME
 STOCK = "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
 SHA256 = {
-    "fork": "facd951c66d86163cae4153d4c050e273fa2ff52b5b31024fd388043e393a248",
+    "fork": "1ea99d168bddeb4638ad37d5c0f5b123abff101799d8c9b0f9fc9d978bde059a",
     "stock": "24dd29952a65a6d5f10991d51f097b66fe6712de2f8078baae234437cf81b745",
 }
 STORE = Path(os.environ.get("PHONE_RACER_CACHE") or Path.home() / ".cache/phone-racer") / "web-templates"
