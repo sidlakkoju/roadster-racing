@@ -54,6 +54,12 @@ struct TuningStoreTests {
         let (closed, late) = open()
         closed.close()
         late.deliver(legacy)
+        // The next screen opens before the last one's close. Retry must still work.
+        let (overlap, retried) = open()
+        overlap.begin(car: nil)
+        overlap.close()
+        overlap.refresh()
+        retried.deliver(legacy)
         let (old, single) = open()
         single.deliver(legacy)
 
@@ -81,6 +87,7 @@ struct TuningStoreTests {
             [request, lost, schema, pieces].allSatisfy { $0.commands.count >= 2 } && targeted.commands.count >= 3
         }
         precondition(old.rows.map(\.value) == [0] && closed.rows.isEmpty)
+        precondition(overlap.rows.count == 1 && retried.operations == ["schema", "schema", "schema"])
         precondition(gap.rows.isEmpty && changed.rows.isEmpty && partial.rows.isEmpty)
         schema.deliver(first) // only the missing part of the retry arrives
         pieces.deliver(#"{"t":"values","car":"A","n":2,"o":0,"v":[99999]}"#)

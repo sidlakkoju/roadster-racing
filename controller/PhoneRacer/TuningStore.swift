@@ -154,7 +154,9 @@ final class TuningStore {
     }
 
     func refresh() {
-        guard isOpen, rows.isEmpty else { return }
+        guard rows.isEmpty else { return }
+        // A second screen can open before the first one closes the store.
+        isOpen = true
         retry?.cancel()
         pending = [:]
         status = ""
