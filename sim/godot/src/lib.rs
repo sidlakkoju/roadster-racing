@@ -244,6 +244,13 @@ impl NativeTrack {
         PackedFloat64Array::from(out.as_slice())
     }
 
+    /// The heights were lifted to clear a corner of a crossing's deck, unlike in versions
+    /// before 7 of the racing line's signature.
+    #[func]
+    fn pinched(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| t.pinched)
+    }
+
     /// 1 for every track point whose road is carried by a bridge deck or tunnel roof.
     #[func]
     fn deck_mask(&self) -> PackedByteArray {

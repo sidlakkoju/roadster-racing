@@ -476,6 +476,8 @@ pub struct Track {
     pub vcurv: Vec<f64>,
     pub bank: Vec<f64>,
     pub elevation_seed: u64,
+    /// The profile was lifted to clear a corner of a crossing's deck (elevation::CORNER_CLEARANCE).
+    pub pinched: bool,
     pub terrain: Option<Arc<Terrain>>,
     pub station: Vec<f64>,
     pub paddock: Option<Paddock>,
@@ -674,6 +676,7 @@ impl Track {
             vcurv: vec![0.0; count],
             bank: vec![0.0; count],
             elevation_seed: 0,
+            pinched: false,
             terrain: None,
             station,
             paddock,
@@ -876,6 +879,7 @@ impl Track {
         self.vcurv = prof.vcurv;
         self.bank = prof.bank;
         self.elevation_seed = prof.seed;
+        self.pinched = prof.pinched;
         self.terrain = Some(Arc::new(terrain));
         if !self.crossings.is_empty() {
             self.build_deck();

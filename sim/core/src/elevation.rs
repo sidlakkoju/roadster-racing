@@ -1,6 +1,6 @@
 use crate::rng::Rng;
 use crate::sketch::{crossing_span, Crossing, Structure};
-use crate::track::{wrapi as wrap, DECK_HALF};
+use crate::track::{wrapi as wrap, CURB_WIDTH, DECK_HALF, HALF_WIDTH};
 use crate::tuning::smoothstep;
 use glam::{DVec2, DVec3};
 
@@ -56,6 +56,8 @@ pub struct Profile {
     pub grade: Vec<f64>,
     pub vcurv: Vec<f64>,
     pub bank: Vec<f64>,
+    /// A crossing was lifted to clear a corner of its deck (CORNER_CLEARANCE).
+    pub pinched: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -315,17 +317,28 @@ pub const DECK_GAP: f64 = 0.35;
 /// Vertical distance between the two road surfaces where the track crosses itself
 /// (5.2 m headroom under a 1.3 m deck).
 pub const CLEARANCE: f64 = 6.5;
+/// The least an isolated crossing's deck may stand above the road underneath, anywhere over
+/// the opening. On a slope or a skew one corner of the deck hangs much lower than its middle,
+/// and a tunnel's roof (1.15 m under the deck) has to pass below that corner.
+pub const CORNER_CLEARANCE: f64 = 4.5;
+/// How far above that a corner is lifted once it needs it.
+const CORNER_SPARE: f64 = 0.6;
+/// Half-width of the opening under an isolated crossing: out to a tunnel's walls.
+const OPENING_HALF: f64 = HALF_WIDTH + CURB_WIDTH + 2.0;
 
 /// All pairs of stations whose decks could overlap at one crossing. Computed
 /// once for the whole profile search, independent of which road ends up on top.
 struct Overlap {
     pairs: Vec<(usize, usize)>,
+    /// An isolated crossing's deck over its opening, with `a` on top and with `b` on top:
+    /// (station of the upper road, metres off its centre line, station of the lower road).
+    corners: [Vec<(usize, f64, usize)>; 2],
 }
 
 impl Overlap {
-    fn new(c: &Crossing, points: &[DVec3]) -> Self {
+    fn new(c: &Crossing, points: &[DVec3], sides: &[DVec3]) -> Self {
         if c.kind != Structure::Flyover {
-            return Self { pairs: Vec::new() };
+            return Self { pairs: Vec::new(), corners: [Self::corners(c.a, c.b, c.angle, points, sides), Self::corners(c.b, c.a, c.angle, points, sides)] };
         }
         let n = points.len();
         // Allow for the width of BOTH roads. A curved, banked deck can run
@@ -342,7 +355,41 @@ impl Overlap {
                 }
             }
         }
-        Self { pairs }
+        Self { pairs, corners: Default::default() }
+    }
+
+    fn corners(over: usize, under: usize, angle: f64, points: &[DVec3], sides: &[DVec3]) -> Vec<(usize, f64, usize)> {
+        let n = points.len();
+        let span = crossing_span(angle) as i64 + 2;
+        let mut out = Vec::new();
+        for m in -2 * span..=2 * span {
+            let u = wrap(under as i64 + m, n);
+            for l in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                let q = points[u] + sides[u] * (l * OPENING_HALF);
+                let flat = |o: usize| (points[o].x - q.x).powi(2) + (points[o].z - q.z).powi(2);
+                let (k, o) = (-span..=span).map(|k| (k, wrap(over as i64 + k, n))).min_by(|a, b| flat(a.1).total_cmp(&flat(b.1))).unwrap();
+                let d = q - points[o];
+                let lat = d.x * sides[o].x + d.z * sides[o].z;
+                // Nearest to an end of the span means past it, where the road is on the ground.
+                // The roof is laid level for 2 m beyond the parapets.
+                if k.abs() < span && lat.abs() < DECK_HALF + 2.0 {
+                    out.push((o, lat.clamp(-DECK_HALF, DECK_HALF), u));
+                }
+            }
+        }
+        out
+    }
+
+    /// Where an isolated crossing's deck most lacks CORNER_CLEARANCE, and by how much.
+    fn pinch(&self, c: &Crossing, h: &[f64], bank: &[f64]) -> (usize, usize, f64) {
+        let mut worst = (c.over, c.under, 0.0);
+        for &(o, lat, u) in &self.corners[if c.over == c.a { 0 } else { 1 }] {
+            let short = CORNER_CLEARANCE - (h[o] + lat * bank[o] - h[u]);
+            if short > worst.2 {
+                worst = (o, u, short);
+            }
+        }
+        worst
     }
 
     fn tightest(&self, c: &Crossing, h: &[f64]) -> (usize, usize, f64) {
@@ -431,12 +478,15 @@ fn enforce_local(h: &mut [f64], speed: &[f64], ds: f64, p: &ElevationParams, hol
 struct Separation {
     base: Vec<f64>,
     flat: Vec<bool>,
+    bank: Vec<f64>,
     round: usize,
     worst: f64,
+    /// A corner of a deck had to be lifted.
+    pinched: bool,
 }
 
 impl Separation {
-    fn begin(h: &[f64], h0: &[f64], cross: &mut [Crossing], ds: f64, p: &ElevationParams) -> Separation {
+    fn begin(h: &[f64], h0: &[f64], bank: Vec<f64>, cross: &mut [Crossing], ds: f64, p: &ElevationParams) -> Separation {
         let n = h.len();
         // Compare the same station on each branch throughout a stack, so
         // sloping approaches cannot give A over B, B over C and C over A.
@@ -457,7 +507,7 @@ impl Separation {
                     }))
             })
             .collect();
-        Separation { base, flat, round: 0, worst: 0.0 }
+        Separation { base, flat, bank, round: 0, worst: 0.0, pinched: false }
     }
 
     /// One round of humps and dips; true once the gaps are all clear or the rounds run out.
@@ -465,8 +515,14 @@ impl Separation {
         self.round += 1;
         let mut any = false;
         for (c, overlap) in cross.iter().zip(overlaps) {
-            let (over, under, gap) = overlap.tightest(c, h);
-            let need = CLEARANCE + 0.3 - gap;
+            let (mut over, mut under, gap) = overlap.tightest(c, h);
+            let mut need = CLEARANCE + 0.3 - gap;
+            let pinch = overlap.pinch(c, h, &self.bank);
+            // The middle first: lifting that usually clears the corners too.
+            if need <= 0.0 && pinch.2 > 0.0 {
+                (over, under, need) = (pinch.0, pinch.1, pinch.2 + CORNER_SPARE);
+                self.pinched = true;
+            }
             if need <= 0.0 || (c.kind == Structure::Flyover && need < 0.001) {
                 continue;
             }
@@ -492,11 +548,11 @@ impl Separation {
         !any || self.round >= 60
     }
 
-    fn end(self, h: &[f64], cross: &[Crossing], overlaps: &[Overlap], ds: f64) -> (Vec<f64>, f64) {
+    fn end(&self, h: &[f64], cross: &[Crossing], overlaps: &[Overlap], ds: f64) -> (Vec<f64>, f64) {
         let n = h.len();
         let mut deficit_left = 0.0;
         for (c, overlap) in cross.iter().zip(overlaps) {
-            deficit_left += (CLEARANCE - overlap.tightest(c, h).2).max(0.0);
+            deficit_left += (CLEARANCE - overlap.tightest(c, h).2).max(overlap.pinch(c, h, &self.bank).2).max(0.0);
         }
         let earth: f64 = (0..n).map(|i| (h[i] - self.base[i]).abs()).sum::<f64>() * ds / n as f64;
         // A multi-level climb can be much steeper than a single bridge.
@@ -579,7 +635,7 @@ impl ProfileSearch {
             centre: (bx + bw * 0.5, bz + bh * 0.5),
             half: (bw * 0.5, bh * 0.5),
             crossings: crossings.to_vec(),
-            overlaps: crossings.iter().map(|c| Overlap::new(c, points)).collect(),
+            overlaps: crossings.iter().map(|c| Overlap::new(c, points, sides)).collect(),
             next: 0,
             current: None,
             best: None,
@@ -606,7 +662,7 @@ impl ProfileSearch {
             if c.sep.round(&mut c.h, &c.cross, &self.overlaps, &self.speed, self.ds, &self.p) {
                 let (sep, cost) = c.sep.end(&c.h, &c.cross, &self.overlaps, self.ds);
                 let score = score_profile(&sep, &self.speed, self.ds, &self.p) - cost - c.left * 10.0;
-                self.offer(c.seed, score, sep, c.cross);
+                self.offer(c.seed, score, sep, c.cross, c.sep.pinched);
             } else {
                 self.current = Some(c);
             }
@@ -625,18 +681,31 @@ impl ProfileSearch {
         let mut cross = self.crossings.clone();
         if cross.is_empty() {
             let score = score_profile(&h, &self.speed, ds, p) - left * 10.0;
-            self.offer(seed, score, h, cross);
+            self.offer(seed, score, h, cross, false);
         } else {
-            let sep = Separation::begin(&h, &h0, &mut cross, ds, p);
+            let bank = self.bank(&land);
+            let sep = Separation::begin(&h, &h0, bank, &mut cross, ds, &self.p);
             self.current = Some(Candidate { seed, h, left, cross, sep });
         }
         self.done()
     }
 
-    fn offer(&mut self, seed: u64, score: f64, heights: Vec<f64>, cross: Vec<Crossing>) {
+    fn offer(&mut self, seed: u64, score: f64, heights: Vec<f64>, cross: Vec<Crossing>, pinched: bool) {
         if self.best.as_ref().map_or(true, |b| score > b.0.score) {
-            self.best = Some((Profile { seed, score, heights, ..Default::default() }, cross));
+            self.best = Some((Profile { seed, score, heights, pinched, ..Default::default() }, cross));
         }
+    }
+
+    /// The banking on this landscape, which doesn't depend on the profile.
+    fn bank(&self, land: &Landscape) -> Vec<f64> {
+        let cross: Vec<f64> = self.points.iter().zip(&self.sides)
+            .map(|(&p, &side)| {
+                let a = p + side * 12.0;
+                let b = p - side * 12.0;
+                (land.eval(a.x, a.z) - land.eval(b.x, b.z)) / 24.0
+            })
+            .collect();
+        bank_profile(&self.points, &self.tangents, &self.sides, &self.speed, &cross, self.ds, &self.p)
     }
 
     /// The best profile, with its grade, curvature and banking, and the crossings as it
@@ -656,19 +725,10 @@ impl ProfileSearch {
                 }
             }
         }
-        let (points, sides) = (&self.points, &self.sides);
-        let land = Landscape::new(prof.seed, self.centre.0, self.centre.1, self.half.0, self.half.1);
-        let cross: Vec<f64> = (0..n)
-            .map(|i| {
-                let a = points[i] + sides[i] * 12.0;
-                let b = points[i] - sides[i] * 12.0;
-                (land.eval(a.x, a.z) - land.eval(b.x, b.z)) / 24.0
-            })
-            .collect();
         let (grade, vcurv) = derivatives(&prof.heights, self.ds);
         prof.grade = grade;
         prof.vcurv = vcurv;
-        prof.bank = bank_profile(&self.points, &self.tangents, &self.sides, &self.speed, &cross, self.ds, &self.p);
+        prof.bank = self.bank(&Landscape::new(prof.seed, self.centre.0, self.centre.1, self.half.0, self.half.1));
         prof
     }
 }

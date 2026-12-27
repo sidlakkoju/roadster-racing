@@ -98,6 +98,8 @@ func signature() -> String:
 		if int(track.crossings[k]) == TrackStructures.FLYOVER:
 			version = 6
 			break
+	if track.native.pinched():
+		version = 7
 	return "%d:%.3f:%.3f:%s:%.1f:v%d" % [n, length, wmax, str(track.layout_hash()), RaceTrack.START_SHIFT, version]
 
 
