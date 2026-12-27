@@ -14,8 +14,8 @@ const TUNNEL := Color(1.0, 0.48, 0.27)
 const MODE_TAGS := {"race": "Grid + AI", "free": "Timed laps", "hotlap": "Live delta", "topspeed": "4-mile runway"}
 
 ## Left and Right change these.
-const VALUES := ["car", "paint", "calipers", "ai_level", "opponents", "laps", "lighting"]
-const ROW_TITLES := {"ai_level": "AI level", "opponents": "Opponents", "laps": "Laps", "lighting": "Lighting"}
+const VALUES := ["car", "paint", "calipers", "difficulty", "ai_level", "opponents", "laps", "lighting"]
+const ROW_TITLES := {"difficulty": "Difficulty", "ai_level": "AI level", "opponents": "Opponents", "laps": "Laps", "lighting": "Lighting"}
 
 # One square per style in Car.Rims order. The Roadster starts with two
 # brake layers so its thumbnails can follow the selected caliper paint.
@@ -110,9 +110,15 @@ func lanes() -> Array:
 		"track":
 			return [top, ["track"], ["draw"], ["next"]]
 		"mode":
-			var race := [["ai_level"], ["opponents"], ["laps"]] if menu().mode() == "race" else []
-			return [top, ["mode"]] + race + [["lighting"], ["next"]]
+			return [top, ["mode"]] + _setup_rows().map(func(key: String) -> Array: return [key]) + [["next"]]
 	return []
+
+
+## The rows below the modes. Nothing helps the driver on the playground.
+func _setup_rows() -> Array:
+	if menu().mode() == "race":
+		return ["difficulty", "ai_level", "opponents", "laps", "lighting"]
+	return ["lighting"] if menu().track_id() == "playground" else ["difficulty", "lighting"]
 
 
 ## The columns beside a list: where an arrow goes that the lanes don't say.
@@ -233,7 +239,7 @@ func _select() -> void:
 				_pick("mode", mode_focus)
 			else:
 				menu().next()
-		"paint", "ai_level", "opponents", "laps", "lighting":
+		"paint", "difficulty", "ai_level", "opponents", "laps", "lighting":
 			focus = "next"
 		"rims", "calipers", "done":
 			_close_rims()
@@ -288,7 +294,7 @@ func _focus_key() -> String:
 			return "track:" + m.track_id()
 		"mode":
 			return "mode_list:%d" % FrontEnd.MODE_NAMES.keys().find(mode_focus)
-		"ai_level", "opponents", "laps", "lighting":
+		"difficulty", "ai_level", "opponents", "laps", "lighting":
 			return "row:" + String(ROW_TITLES[focus])
 	return focus
 
@@ -1094,10 +1100,12 @@ func _mode_step(p: float, live: bool) -> void:
 	var x := MARGIN
 	var w := LEFT_W
 	var top := TOP
-	var keys: Array = ["mode", "ai_level", "opponents", "laps", "lighting"] if m.mode() == "race" else ["mode", "lighting"]
+	var keys: Array = ["mode"] + _setup_rows()
 	var steppers := keys.size() - 1
+	# Five rows fit a phone only when they are closer together.
+	var pitch := 46.0 if touch_ui() and steppers > 4 else ROW_PITCH
 	var names: Array = FrontEnd.MODE_NAMES.keys()
-	var h := PAD + 40.0 + names.size() * ROW_PITCH + 26.0 + steppers * ROW_PITCH + PAD - 5.0
+	var h := PAD + 40.0 + names.size() * ROW_PITCH + 26.0 + steppers * pitch + PAD - 5.0
 	_enter(_left(p), Vector2(x, top), live)
 	panel(Rect2(Vector2(x, top), Vector2(w, spring("mode_panel_h", h, 18.0, 0.85))))
 	_caption(Vector2(x + PAD + 12, top + PAD + 22), "Mode", "mode", "mode")
@@ -1110,14 +1118,16 @@ func _mode_step(p: float, live: bool) -> void:
 	draw_line(Vector2(x + PAD + 10, y + 8.0), Vector2(x + w - PAD - 10, y + 8.0), a(Color(1, 1, 1, 0.1)), 1.0)
 	y += 21.0
 	var fi := keys.find(focus) - 1 if live else -1
-	var fy := spring("setup_focus", y + maxi(fi, 0) * ROW_PITCH, PILL_W, PILL_Z)
+	var fy := spring("setup_focus", y + maxi(fi, 0) * pitch, PILL_W, PILL_Z)
 	var fa := spring("setup_focus_a", 1.0 if fi >= 0 else 0.0, 18.0, 0.9)
 	if fa > 0.01:
-		pill(Rect2(Vector2(x + PAD, fy), Vector2(w - PAD * 2.0, ROW_H)), Color(1, 1, 1, 0.09 * fa))
+		pill(Rect2(Vector2(x + PAD, fy), Vector2(w - PAD * 2.0, minf(ROW_H, pitch))), Color(1, 1, 1, 0.09 * fa))
 	for k in range(1, keys.size()):
 		var key: String = keys[k]
 		var value := ""
 		match key:
+			"difficulty":
+				value = DifficultyPreset.named(s.difficulty).title
 			"ai_level":
 				value = AiSkill.level_name(s.ai_level)
 			"opponents":
@@ -1126,8 +1136,8 @@ func _mode_step(p: float, live: bool) -> void:
 				value = str(int(s.laps))
 			"lighting":
 				value = String(LIGHT_NAMES[m.lighting_index()])
-		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, ROW_H)), ROW_TITLES[key], value, key == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = key)
-		y += ROW_PITCH
+		stepper(Rect2(Vector2(x + PAD, y), Vector2(w - PAD * 2.0, minf(ROW_H, pitch))), ROW_TITLES[key], value, key == focus and live, _change.bind(key, -1), _change.bind(key, 1), func() -> void: focus = key)
+		y += pitch
 	_mode_card(p, live)
 
 
@@ -1152,7 +1162,7 @@ func _mode_card(p: float, live: bool) -> void:
 		heading(base, field, 124)
 		var after := x0 + heading_width(field, 124) + 14.0
 		caps(Vector2(after, base.y - 12.0), "Cars · %d laps" % int(s.laps), DIM, 16)
-		label(Vector2(x0, base.y + 32.0), "%s AI" % AiSkill.level_name(s.ai_level), 16, Graphite.MUTED)
+		label(Vector2(x0, base.y + 32.0), DifficultyPreset.named(s.difficulty).blurb, 16, Graphite.MUTED, 500, x1 - x0)
 		y = base.y + 72.0
 	else:
 		caps(Vector2(x0, y), "Mode", DIM, 15)

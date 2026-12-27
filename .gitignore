@@ -18,3 +18,6 @@ controller/PhoneRacer/Models/
 build/
 game/bin/
 game/audio/baked/
+
+# Difficulty changes saved from the tuning panel. The shipped presets are in game/difficulty/.
+game/tuning/difficulty_*.tres

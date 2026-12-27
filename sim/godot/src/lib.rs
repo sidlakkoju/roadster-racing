@@ -625,6 +625,13 @@ impl NativeCar {
         self.car.nitrogen_kg
     }
 
+    /// Adds this share of a full supply, wherever the car is (DifficultyPreset.copv_refill).
+    #[func]
+    fn top_up(&mut self, share: f64) {
+        let full = racer_core::flight::FULL_KG;
+        self.car.nitrogen_kg = (self.car.nitrogen_kg + share.max(0.0) * full).min(full);
+    }
+
     /// One physics tick at a refill pad (see Car::refill).
     #[func]
     fn refill(&mut self, delta: f64, on_pad: bool) {

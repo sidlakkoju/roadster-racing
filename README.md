@@ -15,6 +15,7 @@ A racing simulator you can steer with your iPhone. Race AI opponents, draw your 
 - **Your phone as the wheel.** Tilt to steer and feel the road through haptics. It connects over USB, Wi-Fi or Bluetooth.
 - **Three cars:** a Roadster, a Porsche 911 GT3 RS and a boxy Classic.
 - **Up to 11 AI opponents** at five skill levels. They drive the same car as you, with no catch-up help.
+- **Five difficulties,** from Kids, where you only steer, to Expert. [Easy to tune](docs/DIFFICULTY.md).
 - **Any track you can draw.** Sketch a loop and the game builds the circuit, scenery and racing line.
 - **Rocket jets.** Boost, hover and flip the Roadster.
 - **Split screen** for up to four phones on one computer.

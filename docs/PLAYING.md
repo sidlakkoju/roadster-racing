@@ -3,6 +3,7 @@
 - [Keys](#keys)
 - [Phone controller](#phone-controller)
 - [Playing on an iPhone or iPad](#playing-on-an-iphone-or-ipad)
+- [Difficulty](#difficulty)
 - [Garage and tuning](#garage-and-tuning)
 - [Moving parts on the cars](#moving-parts-on-the-cars)
 - [Roadster Rocket](#roadster-rocket): jets, flight and stunts
@@ -65,6 +66,20 @@ On Linux, let the phone through your firewall on UDP port 47800, for example `uf
 - **Rewind:** a button appears for 5 seconds after a spin, a crash or leaving the track. It's also in the pause menu.
 - **Paused:** drag to look around, pinch to zoom, double-tap to reset the view.
 - **Settings** has the graphics quality and a 60 or 120 FPS choice.
+
+## Difficulty
+
+Choose it on the **Mode** screen. It sets the AI level, which you can still change below it, and how much the car helps you on the circuit.
+
+| Difficulty | Opponents | Help |
+| --- | --- | --- |
+| Kids | slowed Rookies | Just steer. The car holds the throttle, brakes, follows the road and goes back on it if it gets lost. It has more grip, a 160 km/h limit and COPVs that refill in 10 seconds. Hold **Fly** to hover along the road, steer as usual and let go to land. |
+| Easy | slightly slowed Rookies | Helps with steering and braking, keeps ABS and traction control on and shows the racing line. Flying is the same as in Kids. |
+| Standard | Pro | none |
+| Hard | Expert | none |
+| Expert | Alien | none |
+
+In split screen everyone shares the difficulty. To change what a difficulty does, see [Difficulty presets](DIFFICULTY.md).
 
 ## Garage and tuning
 

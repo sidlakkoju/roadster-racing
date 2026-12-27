@@ -208,7 +208,9 @@ func _build(p: LocalPlayer) -> void:
 	p.guard.car = p.car
 	p.guard.track = drive.track
 	p.guard.respawn = func() -> void: drive.return_to_road(p.car, p.competitor)
+	p.assist = DriverAssist.new(drive.race)
 	p.guard.returned.connect(func() -> void:
+		p.assist.restart()
 		p.restart_lap()
 		p.camera.snap())
 	p.guard.cover(p.hud)
@@ -222,6 +224,7 @@ func _dress(p: LocalPlayer) -> void:
 		p.car.set_definition(main.definition)
 	if p.car.tuning != main.tuning:
 		p.car.tuning = main.tuning
+	p.car.help = main.help
 	p.car.apply_tuning()
 	p.car.set_paint(p.color())
 	p.car.set_rims(drive.race.settings.rims_for(main.definition.id))
@@ -256,7 +259,7 @@ func _come_and_go() -> void:
 			_place(p, drive.car.global_transform.translated_local(Vector3(0, 0, GAP.y)))
 
 
-func _drive(p: LocalPlayer, _delta: float) -> void:
+func _drive(p: LocalPlayer, delta: float) -> void:
 	var r := p.receiver
 	var car := p.car
 	var pressed := r.buttons & ~p.last_buttons
@@ -265,6 +268,13 @@ func _drive(p: LocalPlayer, _delta: float) -> void:
 		car.input_steer = drive.shaper.shape(r.steer_rad, drive.race.settings.steering_sensitivity)
 		car.input_throttle = r.throttle
 		car.input_brake = r.brake
+		if car.pilot_mode() == 0 and not drive.in_playground():
+			var helped := p.assist.drive(car, Vector3(car.input_steer, r.throttle, r.brake), delta)
+			car.input_steer = helped.x
+			car.input_throttle = helped.y
+			car.input_brake = helped.z
+			if p.assist.wants_rescue:
+				p.guard.bring_back()
 		p.hud.input_source = "Phone"
 	elif SplitDebug.bots:
 		_follow_line(p)
@@ -289,6 +299,12 @@ func _fly(p: LocalPlayer, pressed: int) -> void:
 	var fly := fresh and (held & PhoneReceiver.FLY) != 0
 	if fly and pressed & PhoneReceiver.FLY and car.pilot_mode() == 0:
 		car.start_flight("pilot")
+	if car.pilot_mode() != 0 and car.easy_flying():
+		var wish := Vector3(car.input_steer, r.throttle, r.brake) if fresh else Vector3.ZERO
+		var course := p.assist.fly(car, wish, get_physics_process_delta_time(), drive.in_playground())
+		car.input_steer = 0.0
+		car.fly_easily(fresh and (held & PhoneReceiver.BOOST) != 0 and r.brake <= 0.0, fly, course.x, course.y, drive.flight_tune.values)
+		return
 	var axes := Vector3.ZERO
 	if car.pilot_mode() == 0:
 		p.flying = false

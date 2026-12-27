@@ -329,6 +329,13 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			_other_mode = ""
 			s.mode = String(value)
+		"difficulty":
+			var to_id: String = DifficultyPreset.IDS[clampi(int(value), 0, DifficultyPreset.IDS.size() - 1)] if value is int or value is float else String(value)
+			if not to_id in DifficultyPreset.IDS:
+				return false
+			s.difficulty = to_id
+			s.ai_level = drive.race.difficulty().opponent_level
+			drive.apply_difficulty()
 		"ai_level":
 			s.ai_level = clampf(float(value), 1.0, float(AI_LEVELS.size()))
 		"opponents":
@@ -392,6 +399,8 @@ func step(key: String, dir: int) -> void:
 		"mode":
 			var list := modes()
 			set_value("mode", list[posmod(list.find(mode()) + dir, list.size())])
+		"difficulty":
+			set_value(key, clampi(DifficultyPreset.IDS.find(settings().difficulty) + dir, 0, DifficultyPreset.IDS.size() - 1))
 		"ai_level":
 			set_value("ai_level", clampf(roundf(settings().ai_level) + dir, 1.0, float(AI_LEVELS.size())))
 		"opponents":
@@ -415,6 +424,7 @@ func state() -> Dictionary:
 		"track": track_id(),
 		"lighting": lighting_index(),
 		"mode": mode(),
+		"difficulty": s.difficulty,
 		"ai_level": snappedf(s.ai_level, 0.01),
 		"opponents": int(s.opponents),
 		"laps": int(s.laps),

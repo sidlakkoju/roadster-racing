@@ -50,7 +50,7 @@ const ROWS := [
 	["Aero", "car", "drag_area", 0.02, 0.1, 2.0],
 ]
 
-const CATEGORIES := ["Controls", "Tyres & brakes", "Suspension & body", "Engine & drivetrain", "Aero", "Feedback", "Race"]
+const CATEGORIES := ["Controls", "Tyres & brakes", "Suspension & body", "Engine & drivetrain", "Aero", "Feedback", "Race", "Difficulty"]
 const TOGGLES := ["flat"]
 const META := {
 	"max_tilt_deg": ["Controls", "Max tilt", "°", "Phone tilt that gives full steering lock.", 1.0],
@@ -126,6 +126,19 @@ const META := {
 	"ai_level": ["Race", "AI level", "", "Opponent pace, from 1 (Rookie) to 5 (Alien).", 1.0],
 	"opponents": ["Race", "Opponents", "cars", "Number of AI cars on the grid.", 1.0],
 	"laps": ["Race", "Laps", "", "Race length.", 1.0],
+	"steering_help": ["Difficulty", "Steering help", "%", "How much the car steers itself. You then choose where on the road it goes.", 100.0],
+	"stay_on_track": ["Difficulty", "Stay on track", "%", "How firmly the car turns back when it is about to leave the road.", 100.0],
+	"braking_help": ["Difficulty", "Braking help", "%", "How much the car slows down by itself for corners and cars ahead.", 100.0],
+	"corner_grip": ["Difficulty", "Corner pace", "%", "Grip that braking help plans to use. Lower takes corners more slowly.", 100.0],
+	"top_speed": ["Difficulty", "Speed limit", "km/h", "Your car stops accelerating here. 0 is no limit.", 1.0],
+	"auto_throttle_enabled": ["Difficulty", "Automatic throttle", "", "The car drives by itself and you only steer. The brake still works.", 1.0],
+	"rescue_after": ["Difficulty", "Put back on track after", "s", "Time stuck, off the road or backwards before the car is put back. 0 is never.", 1.0],
+	"extra_grip": ["Difficulty", "Extra grip", "%", "Grip your car has over the others.", 100.0],
+	"copv_refill": ["Difficulty", "COPV refill time", "s", "The Roadster's gas refills itself this fast. 1 is almost endless. 0 is only at the pad.", 1.0],
+	"fly_height": ["Difficulty", "Easy flying height", "m", "Fly holds the Roadster level at this height and steering turns it. 0 is full flight controls.", 1.0],
+	"force_aids_enabled": ["Difficulty", "Always ABS and traction control", "", "Keeps both on, whatever the car's setup says.", 1.0],
+	"show_line_enabled": ["Difficulty", "Racing line", "", "Shows the racing line when a drive starts.", 1.0],
+	"opponent_speed": ["Difficulty", "Opponent speed", "%", "Slows the opponents below their AI level.", 100.0],
 }
 
 var car: Car
@@ -154,6 +167,8 @@ func register(key: String, resource: Resource, path: String, extra_rows: Array =
 		var def := CarCatalog.find((resource as EngineSound).car_id)
 		if def != null and def.engine_sound != null:
 			_defaults[key] = def.engine_sound
+	if resource is DifficultyPreset:
+		_defaults[key] = DifficultyPreset.factory((resource as DifficultyPreset).id())
 	rows.append_array(extra_rows)
 
 
@@ -298,7 +313,7 @@ func _write(i: int, v: float) -> void:
 	if not is_equal_approx(float(target.get(row[2])), v):
 		unsaved = true
 	target.set(row[2], v)
-	if row[1] == "car":
+	if row[1] in ["car", "difficulty"]:
 		car.apply_tuning()
 
 
@@ -323,6 +338,9 @@ func save() -> String:
 	var failed: PackedStringArray = []
 	for key in _targets:
 		var path := SavePath.of(_paths[key])
+		# An unchanged difficulty keeps following the game's own file.
+		if key == "difficulty" and not FileAccess.file_exists(path) and changed_count("Difficulty") == 0:
+			continue
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
 		if ResourceSaver.save(_targets[key], path) != OK:
 			failed.append(key)

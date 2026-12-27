@@ -33,6 +33,9 @@ var recorder: LapRecorder
 var time: TimeControl
 var guard: BoundsGuard
 var line_view: RacingLineView
+var assist: DriverAssist
+# The difficulty turned the racing line on, so an unassisted one turns it off again.
+var _line_helped := false
 var planner_view: PlannerView
 var ai_tuner: AiTuner
 var playground: Playground
@@ -299,6 +302,9 @@ func _ready() -> void:
 	add_child(guard)
 	schema = TuningSchema.new(car, shaper)
 	schema.register("race", race.settings, RaceDirector.SETTINGS_PATH, RaceDirector.ROWS)
+	schema.register("difficulty", race.difficulty(), DifficultyPreset.tuning_path(race.settings.difficulty), DifficultyPreset.ROWS)
+	assist = DriverAssist.new(race)
+	apply_difficulty()
 	schema.register("haptics", haptics.tuning, HapticsLink.TUNING_PATH, HapticsLink.ROWS)
 	schema.register("audio", audio.tuning, audio.TUNING_PATH, audio.ROWS)
 	schema.register("engine", _engine_sound(), car.definition.engine_sound_path(), audio.ENGINE_ROWS)
@@ -1115,10 +1121,22 @@ func exit_menu() -> void:
 	haptics.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hud.visible = true
 	line_view.visible = _line_was
+	var show_line := race.difficulty().show_line_enabled > 0.5
+	if show_line or _line_helped:
+		line_view.visible = show_line
+	_line_helped = show_line
 	settings_panel.close()
 	tuning_panel.visible = false
 	AudioServer.set_bus_mute(0, false)
 	_refresh_car()
+
+
+## After another difficulty is chosen. The tuning panel edits the one in use.
+func apply_difficulty() -> void:
+	var preset := race.difficulty()
+	schema.register("difficulty", preset, DifficultyPreset.tuning_path(preset.id()))
+	car.help = preset
+	car.apply_tuning()
 
 
 func _prepare_phone_tuning(id: String, requesting_schema: bool) -> bool:
@@ -1188,6 +1206,7 @@ func goto(to: String) -> void:
 	guard.cancel()
 	time.clear()
 	_watch(null)
+	assist.restart()
 	car.visible = true
 	# Register both exhaust shaders before the first driving frame.
 	if not ShaderWarmup.enabled():
@@ -1423,6 +1442,14 @@ func _physics_process(delta: float) -> void:
 	var jets := guard.fresh_press((PhoneReceiver.FLY if fly else 0) | (PhoneReceiver.BOOST if boost else 0))
 	fly = (jets & PhoneReceiver.FLY) != 0
 	boost = (jets & PhoneReceiver.BOOST) != 0
+	var wish := Vector3(steer, throttle, brake)
+	if pilot == 0 and not in_playground():
+		var helped := assist.drive(car, Vector3(steer, throttle, brake), delta)
+		steer = helped.x
+		throttle = helped.y
+		brake = helped.z
+		if assist.wants_rescue:
+			guard.bring_back()
 	# Arm on ordinary jumps too, even without a phone or coasting controls.
 	# Leave short bumps and scripted stunts alone.
 	var auto_arm: bool = flight_tune.values.margin > 0 or (fresh and flight_tune.values.coast > 0)
@@ -1451,7 +1478,11 @@ func _physics_process(delta: float) -> void:
 			brake = receiver.brake if fresh else 0.0
 		else:
 			_phone_pilot = false
-		car.pilot_input(boost and brake <= 0.0, fly, flight_tune.rates(axes), flight_tune.values, control)
+		if pilot != 0 and car.easy_flying():
+			var course := assist.fly(car, wish, delta, in_playground())
+			car.fly_easily(boost and wish.z <= 0.0, fly, course.x, course.y, flight_tune.values)
+		else:
+			car.pilot_input(boost and brake <= 0.0, fly, flight_tune.rates(axes), flight_tune.values, control)
 	elif pilot != 0 or not car._jet_forces.is_empty():
 		car.pilot_input(false, false, Vector3.ZERO, flight_tune.values, false)
 	_fly_down = fly
@@ -1936,11 +1967,12 @@ func return_to_road(c: Car, entry: Competitor) -> void:
 		return
 	var others := _marking_cars().filter(func(o: Car) -> bool: return o != c)
 	others.append_array(playground.lineup)
-	c.reset_to(BoundsGuard.road_pose(track, c.global_position, solo_hot_lap or race.in_race(), others))
+	c.reset_to(BoundsGuard.road_pose(track, c.global_position, solo_hot_lap or race.in_race() or race.difficulty().steering_help > 0.0, others))
 
 
 func _on_returned() -> void:
 	# The jump may have crossed the start line.
 	_track_index = -1
+	assist.restart()
 	if watched == null:
 		camera.snap()

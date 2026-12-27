@@ -4,7 +4,7 @@ extends RefCounted
 ## A view of the live schema. Field names, not positions or phone categories,
 ## connect the car's parts to the same rows used by the slider and keyboard.
 const REAR := ["rear_steer_low", "rear_steer_high", "torque_vectoring", "rear_grip_scale"]
-const SECTIONS := ["Aero", "Rear wheels", "Steering", "Tyres & brakes", "Suspension & body", "Powertrain", "Phone & assists", "Feedback", "Race"]
+const SECTIONS := ["Aero", "Rear wheels", "Steering", "Tyres & brakes", "Suspension & body", "Powertrain", "Phone & assists", "Feedback", "Race", "Difficulty"]
 const FEEDBACK := {"Haptics": "Haptics", "Sound": "Mix", "Engine sound": "Engine", "Electric sound": "EV"}
 
 var room: Showroom

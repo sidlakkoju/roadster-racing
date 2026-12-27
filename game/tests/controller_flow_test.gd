@@ -206,7 +206,7 @@ func _tracks() -> void:
 func _wander(keys: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for i in 500:
+	for i in 1500:
 		ui._go(["up", "down", "left", "right"][rng.randi() % 4])
 		keys[ui._focus_key().get_slice(":", 0)] = true
 

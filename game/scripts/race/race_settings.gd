@@ -1,6 +1,8 @@
 class_name RaceSettings
 extends Resource
 
+## One of DifficultyPreset.IDS.
+@export var difficulty := DifficultyPreset.DEFAULT
 @export var ai_level := 3.0
 @export var opponents := 7.0
 @export var laps := 3.0
