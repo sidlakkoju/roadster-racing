@@ -4,6 +4,7 @@ extends Node
 
 const Effect := preload("effect.gd")
 const Track := preload("track.gd")
+const Motion := preload("../../rain/motion.gd")
 const Cars := preload("res://scripts/rain/ray_cars.gd")
 
 var drive: DriveScene
@@ -116,11 +117,11 @@ func _process(_delta: float) -> void:
 		saved_env = eye.environment
 		saved_mask = eye.cull_mask
 		applied = Compositor.new()
-		var passes: Array[CompositorEffect] = [effect]
+		var passes: Array[CompositorEffect] = [Motion.new(), effect]
 		if effect.path_tracing:
 			passes.append(GlassPass.new(effect))
 		if saved != null:
-			passes.append_array(saved.compositor_effects)
+			passes.append_array(saved.compositor_effects.filter(func(e: CompositorEffect) -> bool: return e is not Motion))
 		applied.compositor_effects = passes
 		eye.compositor = applied
 

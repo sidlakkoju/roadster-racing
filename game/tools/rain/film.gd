@@ -44,7 +44,7 @@ func start(drive: DriveScene) -> void:
 	lens.dof_blur_amount = 0.115
 	attributes = lens
 	compositor = Compositor.new()
-	compositor.compositor_effects = [shutter]
+	compositor.compositor_effects = [preload("motion.gd").new(), shutter]
 	make_current()
 
 
