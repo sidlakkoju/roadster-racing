@@ -2,6 +2,8 @@
 
 ## Automatic releases
 
+After an engine update, check the published Linux and Windows downloads with [tools/player_check](../player_check/README.md).
+
 The [Desktop workflow](../../.github/workflows/desktop.yml) runs on manual dispatch and on pushes to `main` that change something it ships. Its `paths` list names those files. Add any new build input to it. The build jobs produce test exports with an ad-hoc signature on Mac.
 
 Linux and Windows build and publish together, and the Mac separately, because compiling its shaders can take an hour and needs an Apple silicon runner. If the Mac build fails or never gets a runner, the previous Mac download stays. The release notes name the commit that Linux and Windows came from and the one the Mac came from, so the two can differ for a while. Each side keeps the other's download and checksum, and never goes back to a commit older than its own. The `desktop` tag follows Linux and Windows when GitHub allows it, so it can lag behind. Later merges that ship nothing don't block it.
