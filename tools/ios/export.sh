@@ -105,5 +105,14 @@ if [[ $preset == iOS ]]; then
     fi
     echo "warning: Metal shaders were not fully baked; see ${log#$root/}" >&2
   fi
+  if [[ $mode == release ]]; then
+    # Recompress before Xcode signs the app. The garage has to decompress
+    # the first block just to read a model's dependencies, so cap it at 64 KiB.
+    if command -v zstd >/dev/null || python3 -c 'from compression import zstd' 2>/dev/null; then
+      python3 "$root/tools/web/reblock_pack.py" --block-size 65536 "$out/PhoneRacerGame.pck"
+    else
+      echo "warning: keeping the original iOS game pack. Install zstd or use Python 3.14+ for a smaller app." >&2
+    fi
+  fi
 fi
 echo "Xcode project exported to ${out#$root/}/PhoneRacerGame.xcodeproj"
