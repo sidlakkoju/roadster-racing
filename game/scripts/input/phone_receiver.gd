@@ -40,6 +40,8 @@ const ACTIVITY_INTERVAL_USEC := 5000000
 const UNBLOCK_USEC := 2000000
 ## A seat is kept this long for the phone that dropped out of it.
 const AWAY_USEC := 10000000
+## Commands kept for players 2 to 4 until they are read, once a frame.
+const MAX_WAITING_COMMANDS := 32
 
 @export var port := 47800
 @export var timeout_usec := 500000
@@ -428,12 +430,17 @@ func _take_command(packet: PackedByteArray, ip: String, from_port: int) -> void:
 	if not _is_command_packet(packet):
 		return
 	_mutex.lock()
-	# Only player 1's phone may change menus or tuning while anyone plays.
+	# Only player 1's phone may change menus or tuning while anyone plays. The others'
+	# commands stay with their seat, where FrontEnd takes only their own garage's.
 	var now := Time.get_ticks_usec()
 	if _blocked_routes.has("%s:%d" % [ip, from_port]):
 		pass
 	elif (ip == _peer_ip and from_port == _peer_port) or not _seats.any(func(s: PhoneReceiver) -> bool: return s._alive(now)):
 		_commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
+	else:
+		for s in _seats:
+			if s != self and s._alive(now) and ip == s._peer_ip and from_port == s._peer_port and s._commands.size() < MAX_WAITING_COMMANDS:
+				s._commands.append({"ip": ip, "port": from_port, "body": packet.slice(4).get_string_from_utf8()})
 	_mutex.unlock()
 
 

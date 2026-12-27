@@ -24,6 +24,9 @@ var _speeds := PackedFloat64Array()
 var _grip := -1.0
 var _follow := INF
 var _wish := 0.0
+var _own: CarLimits
+var _own_tuning: CarTuning
+var _own_wet := false
 
 
 func _init(director: RaceDirector) -> void:
@@ -98,7 +101,7 @@ func _steer(car: Car, p: DifficultyPreset, wish: float, s: float, d: float) -> f
 	var v := maxf(car.speed, 0.0)
 	var bend := _bend(car, s, d, v)
 	# Never ask the tyres for more than they have, or a sudden swerve ends in a spin.
-	var most := 1.3 * race.line.limits.lateral(maxf(v, 5.0)) / maxf(v * v, 25.0)
+	var most := 1.3 * _limits_of(car).lateral(maxf(v, 5.0)) / maxf(v * v, 25.0)
 	bend = clampf(bend, -most, most)
 	var t := car.tuning
 	var lock := deg_to_rad(lerpf(t.max_steer_deg, t.high_speed_steer_deg, clampf(v / t.steer_speed_ref, 0.0, 1.0)))
@@ -121,7 +124,7 @@ func _bend(car: Car, s: float, d: float, v: float) -> float:
 	var room := maxf(minf(line.wmax_at[i], RaceTrack.HALF_WIDTH - EDGE), 1.0)
 	# Full steering reaches the edge of the road on that side, and no further.
 	# Swinging across the road in a corner needs grip the corner is already using.
-	var load := clampf(v * v * absf(line.line_kappa[i]) / line.limits.lateral(maxf(v, 5.0)), 0.0, 1.0)
+	var load := clampf(v * v * absf(line.line_kappa[i]) / _limits_of(car).lateral(maxf(v, 5.0)), 0.0, 1.0)
 	var lane := clampf(line.line_d[i] + _wish * 2.0 * room * (1.0 - load), -room, room)
 	lane = clampf(_clear_lane(car, s, d, lane), -room, room)
 	var to2 := line.pts[i] + line.side2[i] * lane
@@ -166,7 +169,8 @@ func _pace(car: Car, p: DifficultyPreset, input: Vector3, s: float, along: float
 		_speeds = race.native.line_speeds(_grip, _grip)
 	if _speeds.is_empty():
 		return out
-	var limit := minf(_speeds[race.line.index_at(s + 2.0 + maxf(v, 0.0) * 0.25)], _follow)
+	var fast := _speeds[race.line.index_at(s + 2.0 + maxf(v, 0.0) * 0.25)]
+	var limit := minf(fast * _share_of_line(car, fast), _follow)
 	if along < 0.5:
 		limit = minf(limit, 7.0)
 	out.y = minf(out.y, lerpf(1.0, clampf((limit - v) * 0.35 + 0.2, 0.0, 1.0), p.braking_help))
@@ -177,3 +181,24 @@ func _pace(car: Car, p: DifficultyPreset, input: Vector3, s: float, along: float
 		if slow > 0.05:
 			out.y = 0.0
 	return out
+
+
+## What this car can do. The line's limits are player 1's car's, and another player may
+## have picked a different one.
+func _limits_of(car: Car) -> CarLimits:
+	if car.tuning.car_id == race.built_car:
+		return race.line.limits
+	if _own == null or _own_tuning != car.tuning or _own_wet != race.track.wet:
+		_own_tuning = car.tuning
+		_own_wet = race.track.wet
+		_own = CarLimits.new(RaceDirector.planning_tuning(car.tuning, _own_wet))
+	return _own
+
+
+## How much of the line's speed this car can hold, at most all of it.
+func _share_of_line(car: Car, v: float) -> float:
+	var own := _limits_of(car)
+	var line := race.line.limits
+	if own == line:
+		return 1.0
+	return sqrt(minf(1.0, minf(own.lateral(v) / line.lateral(v), own.braking(v) / line.braking(v))))

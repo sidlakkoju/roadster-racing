@@ -23,6 +23,10 @@ var _layout_key := []
 var _graphics_key := []
 var _heroes: Array[Car] = []
 var _dlss := 0
+## The panes show the players' cars in the garage, below the menu's top bar.
+var garage_shown := false
+## The cell nobody uses there, in the UI's coordinates.
+var spare := Rect2()
 
 
 class Pane:
@@ -43,7 +47,8 @@ func _init() -> void:
 ## Called every frame: follows the players, the layout settings, the window and the graphics.
 func refresh() -> void:
 	var split := drive.players.splitting()
-	var on := split or (SplitDebug.aspect > 0.0 and not drive.menu.active)
+	var garage: bool = drive.picking_cars()
+	var on := split or garage or (SplitDebug.aspect > 0.0 and not drive.menu.active)
 	if on != active:
 		if on:
 			_start()
@@ -54,15 +59,20 @@ func refresh() -> void:
 	var players := drive.players.list.slice(0, 1)
 	if split:
 		players = drive.players.playing()
+	elif garage:
+		players = drive.garage.players()
 	var window := Vector2(get_tree().root.size)
 	var ui := drive.get_viewport().get_visible_rect().size
 	var direction := SplitDebug.direction if SplitDebug.direction != "" else drive.race.settings.split_direction
 	var output := drive.view.output if drive.view != null else 1.0
-	var key := [players, window, ui, direction, SplitDebug.aspect, output, drive.hud_layout.visible]
+	var key := [players, window, ui, direction, SplitDebug.aspect, output, drive.hud_layout.visible, garage]
 	if key != _layout_key:
 		_layout_key = key
 		shown = players
+		garage_shown = garage
 		_lay_out(window, ui, direction, output)
+	if garage:
+		_set_heroes(drive.garage.cars())
 	key = [drive._graphics_index, Graphics.settings.hash(), Graphics.guard_msaa, drive.race.settings.native_resolution]
 	if key != _graphics_key:
 		_graphics_key = key
@@ -108,6 +118,8 @@ func _stop() -> void:
 	shown = []
 	_layout_key = []
 	_graphics_key = []
+	garage_shown = false
+	spare = Rect2()
 	_set_heroes([])
 	for p in drive.players.list:
 		if p.index > 0 and p.hud != null:
@@ -134,6 +146,9 @@ func _rest_root(rest: bool) -> void:
 
 func _lay_out(window: Vector2, ui: Vector2, direction: String, output: float) -> void:
 	_area = SplitLayout.letterbox(window, SplitDebug.aspect)
+	if garage_shown:
+		var bar := roundf(SplitGarage.BAR * window.y / ui.y)
+		_area = Rect2(_area.position + Vector2(0, bar), _area.size - Vector2(0, bar))
 	var cells := SplitLayout.cells(shown.size(), _area.size, direction)
 	while _panes.size() > shown.size():
 		_drop_pane()
@@ -146,6 +161,13 @@ func _lay_out(window: Vector2, ui: Vector2, direction: String, output: float) ->
 		var r := _to_ui(p.rect)
 		p.picture.position = r.position
 		p.picture.size = r.size
+	spare = _to_ui(Rect2(_area.position + cells[-1].position, cells[-1].size)) if garage_shown and cells.size() > shown.size() else Rect2()
+	if garage_shown:
+		_drop_board()
+		for p in drive.players.list:
+			if p.hud != null:
+				p.hud.hide()
+		return
 	for p in drive.players.list:
 		if p.hud != null and p.index > 0:
 			p.hud.visible = shown.has(p) and not drive.hud_layout.visible
@@ -246,6 +268,12 @@ func _process(_delta: float) -> void:
 	_rest_desktop()
 	for i in _panes.size():
 		var p := _panes[i]
+		if garage_shown:
+			# Null for a player who left this frame, until the next layout.
+			var eye: Camera3D = drive.garage.camera_of(shown[i].index)
+			if eye != null:
+				View3D.copy_camera(eye, p.camera)
+			continue
 		var src: Camera3D = get_tree().root.get_camera_3d() if shown[i].index == 0 else shown[i].camera
 		if src == null:
 			continue

@@ -81,6 +81,8 @@ func menu() -> FrontEnd:
 func place() -> String:
 	if phone_open:
 		return "phone"
+	if drive.picking_cars():
+		return "garage"
 	if drive.showroom.rims_open:
 		return "rims"
 	return "lineup" if drive.showroom.lineup else menu().screen
@@ -102,6 +104,10 @@ func lanes() -> Array:
 			return [["rims"], ["calipers"], ["done", "brakes", "view"]] if roadster else [["rims"], ["done", "view"]]
 		"lineup":
 			return [top, ["car"], ["lineup"]]
+		"garage":
+			# Player 1's part of the screen. The others' phones move only in their own.
+			var rows: Array = drive.garage.rows(drive.garage.stand_of(0))
+			return [top] + rows.map(func(key: String) -> Array: return [key, "tune"] if key == "ready" else [key])
 		"car":
 			var buttons := ["lineup", "tune", "next"]
 			if not menu().rim_options().is_empty():
@@ -153,7 +159,7 @@ func _keep_focus() -> void:
 		"phone":
 			# Never start on Disconnect. With nothing else, Select closes the card.
 			focus = "add" if drive.players.can_add() else ""
-		"lineup":
+		"lineup", "garage":
 			focus = "car"
 		_:
 			focus = place()
@@ -169,7 +175,7 @@ func _go(dir: String) -> void:
 	var dx := int(dir == "right") - int(dir == "left")
 	if dy != 0 and _step_list(dy):
 		return
-	if dx != 0 and focus in VALUES:
+	if dx != 0 and (focus in VALUES or (focus == "rims" and place() == "garage")):
 		_change(focus, dx)
 		return
 	var list := lanes()
@@ -203,7 +209,7 @@ func _step_list(dy: int) -> bool:
 			if i >= 0 and i < modes.size():
 				mode_focus = modes[i]
 				return true
-		"rims":
+		"rims" when place() == "rims":
 			var i := menu().rim_index() + dy
 			if i >= 0 and i < menu().rim_options().size():
 				_change("rims", dy)
@@ -216,6 +222,9 @@ func _step_list(dy: int) -> bool:
 func _select() -> void:
 	_keep_focus()
 	springs.kick("press:" + _focus_key(), 0.9)
+	if place() == "garage" and focus not in ["phone", "gear", "tune"]:
+		drive.garage.select(drive.garage.stand_of(0), focus)
+		return
 	match focus:
 		"phone":
 			if drive.players.phones().is_empty():
@@ -266,6 +275,8 @@ func _select() -> void:
 func _back() -> void:
 	if phone_open:
 		phone_open = false
+	elif drive.picking_cars():
+		drive.garage.navigate(0, "back")
 	elif drive.showroom.rims_open:
 		_close_rims()
 	elif drive.showroom.lineup:
@@ -476,6 +487,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_TAB:
 			drive.settings_panel.open()
 	match menu().screen:
+		"car" when drive.picking_cars():
+			if code == KEY_T:
+				_tune()
 		"car":
 			match code:
 				KEY_R:
@@ -506,7 +520,7 @@ func _gui_input(event: InputEvent) -> void:
 					_dragging = true
 					accept_event()
 					return
-				if click_at(mb.position):
+				if click_at(mb.position) or (drive.picking_cars() and drive.garage.click(mb.position)):
 					accept_event()
 					return
 				_dragging = true
@@ -520,13 +534,20 @@ func _gui_input(event: InputEvent) -> void:
 			var up := mb.button_index == MOUSE_BUTTON_WHEEL_UP
 			if menu().screen == "track" and mb.position.x < MARGIN + LEFT_W:
 				_list_top += -1 if up else 1
-			elif menu().screen == "car":
+			elif menu().screen == "car" and not drive.picking_cars():
 				drive.showroom.zoom_by(0.94 if up else 1.06)
 			accept_event()
 		return
 	var mm := event as InputEventMouseMotion
 	if mm != null:
 		hover = mm.position
+		if drive.picking_cars():
+			drive.garage.point(mm.position)
+			if _dragging:
+				drive.garage.spin_at(mm.position, mm.position.x - _press_at.x)
+				_press_at = mm.position
+			accept_event()
+			return
 		if _dragging and _scroll_drag:
 			_drag_moved += absf(mm.relative.y)
 			_scroll_acc -= mm.relative.y
@@ -544,7 +565,9 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	_begin()
 	var m := menu()
-	_vignette()
+	var picking := drive.picking_cars()
+	if not picking:
+		_vignette()
 	if drive.showroom.rims_open:
 		_rim_picker()
 		focus_ring(_focus_key(), place())
@@ -556,7 +579,7 @@ func _draw() -> void:
 	end_layer()
 	for s: String in FrontEnd.SCREENS:
 		var p := spring("screen:" + s, 1.0 if s == m.screen else 0.0, 13.0 if s == m.screen else 24.0, 0.78 if s == m.screen else 0.95)
-		if p < 0.01:
+		if p < 0.01 or (picking and s == "car"):
 			continue
 		match s:
 			"car":
@@ -567,7 +590,10 @@ func _draw() -> void:
 				_mode_step(p, s == m.screen)
 		end_layer()
 	layer(chrome, Vector2(0, (1.0 - chrome) * 14.0))
-	_bottom_bar()
+	if picking:
+		_spare_pane()
+	else:
+		_bottom_bar()
 	end_layer()
 	if adding and pair_presence > 0.01:
 		var card := drive.pairing.get_rect()
@@ -583,6 +609,13 @@ func _draw() -> void:
 		focus_ring(_focus_key(), place())
 	if not dialog.is_empty():
 		_dialog()
+
+
+## The corner nobody uses while three pick their cars.
+func _spare_pane() -> void:
+	var r: Rect2 = drive.split.spare
+	if r.has_area() and drive.players.can_add():
+		button(Rect2(r.get_center() - Vector2(130, 32), Vector2(260, 64)), "Add a player", _add_player, false, true, "add")
 
 
 func _vignette() -> void:
@@ -685,17 +718,20 @@ func _rim_button() -> void:
 
 
 func _rim_icon(c: Vector2, radius: float, i: int) -> void:
-	var id := menu().car_def().id
+	MenuUi.draw_wheel(self, c, radius, menu().car_def().id, i, menu().caliper_index())
+
+
+static func draw_wheel(on: MenuDraw, c: Vector2, radius: float, id: String, i: int, caliper: int) -> void:
 	var sheet: Texture2D = WHEEL_ICONS[id]
 	var dest := Rect2(c - Vector2.ONE * radius, Vector2.ONE * radius * 2)
 	var tile := Rect2(Vector2.ZERO, Vector2.ONE * sheet.get_height())
 	if id == "roadster":
-		draw_texture_rect_region(sheet, dest, tile, a(Color.WHITE))
+		on.draw_texture_rect_region(sheet, dest, tile, on.a(Color.WHITE))
 		tile.position.x += tile.size.x
-		draw_texture_rect_region(sheet, dest, tile, a(Car.Brakes.COLORS[menu().caliper_index()]))
+		on.draw_texture_rect_region(sheet, dest, tile, on.a(Car.Brakes.COLORS[caliper]))
 		tile.position.x += tile.size.x
 	tile.position.x += tile.size.x * i
-	draw_texture_rect_region(sheet, dest, tile, a(Color.WHITE))
+	on.draw_texture_rect_region(sheet, dest, tile, on.a(Color.WHITE))
 
 
 func _rim_picker() -> void:
@@ -1157,7 +1193,7 @@ func _mode_card(p: float, live: bool) -> void:
 	var y := r.position.y + 44.0
 	if race:
 		caps(Vector2(x0, y), "On the grid", DIM, 15)
-		var field := str(int(s.opponents) + 1)
+		var field := str(int(s.opponents) + drive.players.present_count())
 		var base := Vector2(x0, y + 120.0)
 		heading(base, field, 124)
 		var after := x0 + heading_width(field, 124) + 14.0

@@ -13,6 +13,8 @@ extends Resource
 @export var gt3rs_rims := "white"
 @export var roadster_rims := "stock"
 @export var roadster_calipers := "red"
+## What players 2 to 4 picked in the split-screen garage, by player index.
+@export var specs: Dictionary[int, PlayerSpec] = {}
 @export var lighting := 0.0
 @export var graphics := 2.0
 @export var native_resolution := false
@@ -58,3 +60,19 @@ func rims_for(id: String) -> String:
 		"gt3rs": return gt3rs_rims
 		"roadster": return roadster_rims
 		_: return "stock"
+
+
+## What a player drives. Player 1's is a copy: change it through FrontEnd.set_value.
+## The others start in player 1's car, each in another colour.
+func spec(player: int) -> PlayerSpec:
+	if specs.has(player) and player > 0:
+		return specs[player]
+	var out := PlayerSpec.new()
+	out.car = clampi(roundi(car), 0, CarCatalog.count() - 1)
+	var def := out.def()
+	out.paints[def.id] = posmod(paint_for(out.car) + player, maxi(def.paints.size(), 1))
+	out.rims = {"gt3rs": gt3rs_rims, "roadster": roadster_rims}
+	out.calipers = roadster_calipers
+	if player > 0:
+		specs[player] = out
+	return out

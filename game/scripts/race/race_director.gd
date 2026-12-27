@@ -33,6 +33,8 @@ var seed_value := 1
 var bot_level := 0
 var tune: TrackTune
 var built_grip := -1.0
+## The car the line was made for.
+var built_car := ""
 var hot_lap := false
 var native := NativeRace.new()
 
@@ -127,6 +129,7 @@ func build_line(tuning: CarTuning, prebuilt: RacingLine = null) -> void:
 	if fresh:
 		line.refresh()
 	built_grip = tuning.tire_grip
+	built_car = tuning.car_id
 	if not native.build(track.native, plan, line.line_d, line.edge_margin, line.curb_reach, tune):
 		push_error("NativeRace.build failed")
 	_sync_speeds()
