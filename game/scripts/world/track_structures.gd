@@ -38,6 +38,8 @@ const BARRIER_TILE := 4.0
 ## Trackside barriers start this many track points beyond a deck's end, which leaves
 ## the link from the parapet room to swing out to their line.
 const LINK_POINTS := 6
+## Track points over which the rails below a flyover swing back out to their usual line.
+const FLYOVER_TAPER := 18
 ## Modules baked into one mesh. Each mesh fades between detail levels as a whole, so a
 ## long run is cut into stretches this many modules long.
 const BAKE_CHUNK := 8
@@ -190,7 +192,7 @@ func build(pacer: BuildPacer = null) -> void:
 			# Keep the guardrail on the level verge before the slopes
 			# start, even when the trackside line would be much wider.
 			var confined := span + DECK_OVERLAP + LINK_POINTS
-			var taper := confined + 18
+			var taper := confined + FLYOVER_TAPER
 			for m in range(-taper, taper + 1):
 				var blend := 1.0 - smoothstep(confined, taper, absi(m))
 				flyover_blend[x.ui(m)] = maxf(flyover_blend[x.ui(m)], blend)
