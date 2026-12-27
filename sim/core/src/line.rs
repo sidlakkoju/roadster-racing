@@ -229,7 +229,13 @@ impl RacingLine {
     }
 
     pub fn signature(&self) -> String {
-        let version = if self.track.crossings.iter().any(|c| c.kind == crate::sketch::Structure::Flyover) { 6 } else { 5 };
+        let version = if self.track.pinched {
+            7
+        } else if self.track.crossings.iter().any(|c| c.kind == crate::sketch::Structure::Flyover) {
+            6
+        } else {
+            5
+        };
         format!("{}:{:.3}:{:.3}:{}:{:.1}:v{version}", self.n, self.length, self.wmax, self.control_hash, START_SHIFT)
     }
 

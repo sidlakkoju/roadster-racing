@@ -8,7 +8,8 @@ extends SceneTree
 ##   - collision: stretches of a wall's face with no WALL_LAYER box behind them;
 ##   - ground: pieces whose base floats above the ground or is buried in it, walls whose
 ##     foot shows, unsupported edges of the embankment, pieces standing on the road;
-##   - ends: parapets that do not meet a barrier.
+##   - ends: parapets that do not meet a barrier;
+##   - room: tunnels whose roof comes too close to the road.
 ##
 ##   PHONE_RACER_PORT=0 godot --headless --path game --script res://tests/structure_audit.gd
 ##
@@ -37,6 +38,8 @@ const BUILDING_FLOAT_TOL := 0.12
 ## The ground may stand this far up a post, pole or board, whose base is small.
 const POST_SINK_TOL := 1.6
 const END_TOL := 0.3
+## The least room between the road and a tunnel's roof, at its middle.
+const TUNNEL_ROOM := 3.1
 
 const TRACKS := ["circuit", "oval", "figure_eight", "shallow_eight", "trefoil", "limacon", "stacked"]
 const VARIANT_SETS := ["beam+box", "steel+brick", "arch+green"]
@@ -172,6 +175,20 @@ func _section(piece: Array, end: bool) -> Array[Vector3]:
 	return out
 
 
+## Each ring of a tunnel's lining has its origin at the crown, over the road's centre line.
+func _tunnel_room(run: Dictionary) -> void:
+	var under := int(track.crossings[5 * int(run["crossing"]) + 1])
+	var pieces: Array = run["pieces"]
+	var room := INF
+	for i in pieces.size() + 1:
+		var frame: Transform3D = pieces[i][1] if i < pieces.size() else pieces[-1][2]
+		var road := track.points[posmod(under - pieces.size() / 2 + i, track.points.size())]
+		room = minf(room, frame.origin.y - road.y)
+	print("   tunnel %d: %.1f m of room" % [run["crossing"], room])
+	if room < TUNNEL_ROOM:
+		_fail("room: tunnel roof too low", "crossing %d, %.2f m above the road" % [run["crossing"], room], TUNNEL_ROOM - room)
+
+
 func _audit_structures() -> void:
 	if track.structures == null:
 		return
@@ -196,6 +213,8 @@ func _audit_structures() -> void:
 	var barrier_ends: Array = []
 	_parapet_ends.clear()
 	for run: Dictionary in s.runs:
+		if run["name"] == "lining":
+			_tunnel_room(run)
 		if run["name"] == "parapet":
 			_parapet_ends.append((run["pieces"][0][1] as Transform3D).origin)
 			_parapet_ends.append((run["pieces"][run["pieces"].size() - 1][2] as Transform3D).origin)

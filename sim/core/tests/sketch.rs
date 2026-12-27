@@ -1,5 +1,5 @@
 //! Drawn tracks: the cleaner's rules, and grade separation where a track crosses itself.
-use racer_core::elevation::{speed_estimate, ElevationParams, CLEARANCE, G};
+use racer_core::elevation::{speed_estimate, ElevationParams, CLEARANCE, CORNER_CLEARANCE, G};
 use racer_core::limits::CarLimits;
 use racer_core::line::RacingLine;
 use racer_core::sketch::{audit, clean_sketch, SketchParams, Structure};
@@ -85,6 +85,36 @@ fn crossings_are_grade_separated_within_the_elevation_rules() {
             assert_eq!(t.nearest(o + glam::DVec3::Y * 0.5, -1) as usize, c.over, "{name}: over");
             assert_eq!(t.nearest(u + glam::DVec3::Y * 0.5, -1) as usize, c.under, "{name}: under");
         }
+    }
+}
+
+/// An upper road that climbs across a skew crossing hangs much lower at one corner than in
+/// the middle. A tunnel's roof has to pass under that corner with a car below it.
+#[test]
+fn a_sloping_deck_clears_the_road_below_at_its_corners() {
+    let stroke = curve(240, |t| {
+        (
+            -53.0 * (t + 0.47).cos() - 186.0 * (2.0 * t + 3.66).cos() - 33.0 * (3.0 * t + 6.01).cos() + 102.0 * (4.0 * t + 2.91).cos(),
+            48.0 * (t + 5.77).sin() - 195.0 * (2.0 * t + 0.69).sin() + 95.0 * (3.0 * t + 6.12).sin() - 4.0 * (4.0 * t + 1.04).sin(),
+        )
+    });
+    let clean = clean_sketch(&stroke, &SketchParams { target_length: 1600.0, ..Default::default() }).unwrap();
+    let t = Track::with_elevation(&clean.control_points, (0.0, 0.0, 240.0), &ElevationParams { seed: 7, ..Default::default() });
+    let n = t.n() as i64;
+    assert!(t.pinched);
+    for c in t.crossings.iter().filter(|c| c.kind != Structure::Flyover) {
+        let mut least = f64::INFINITY;
+        for m in -40..=40 {
+            let u = (c.under as i64 + m).rem_euclid(n) as usize;
+            for lat in [-9.9, -5.0, 0.0, 5.0, 9.9] {
+                let q = t.points[u] + t.sides[u] * lat;
+                let from = glam::DVec3::new(q.x, t.heights[u] + 40.0, q.z);
+                if let Some((hit, _)) = t.deck_ray(from, glam::DVec3::NEG_Y, 60.0) {
+                    least = least.min(hit.y - t.heights[u]);
+                }
+            }
+        }
+        assert!(least > CORNER_CLEARANCE - 0.1, "deck only {least:.2} m above the road below");
     }
 }
 
