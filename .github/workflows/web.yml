@@ -201,12 +201,13 @@ jobs:
           key: web-imports-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-${{ hashFiles('game/**/*.import', 'game/**/*.glb', 'game/**/*.hdr', 'game/**/*.jpg', 'game/**/*.png', 'game/**/*.svg', 'game/**/*.ttf', 'game/**/*.webp', 'tools/web/web_textures.py') }}
           restore-keys: web-imports-${{ env.GODOT_VERSION }}-${{ hashFiles('game/project.godot', 'tools/import_cache.py') }}-
 
-      - name: Godot web templates
+      # The engine for the page (tools/web/template.py), checked by SHA-256 on every use.
+      - name: Godot web template
         id: templates
         uses: actions/cache/restore@v4
         with:
-          path: ~/.local/share/godot/export_templates
-          key: godot-web-templates-${{ env.GODOT_VERSION }}
+          path: ~/.cache/phone-racer/web-templates
+          key: web-template-${{ hashFiles('tools/web/template.py') }}
 
       - name: Simulation libraries
         uses: actions/download-artifact@v8
@@ -222,6 +223,7 @@ jobs:
         run: |
           # A fresh checkout needs a full import before export sees every script class.
           python3 tools/test_import_cache.py
+          python3 tools/web/test_template.py
           python3 tools/import_cache.py prune game
           (cd game && godot --headless --import >/dev/null 2>&1 || true)
           python3 tools/import_cache.py record game
@@ -238,11 +240,11 @@ jobs:
             build/web-game/**/*.import
           key: ${{ steps.imports.outputs.cache-primary-key }}
 
-      - name: Save the Godot web templates
+      - name: Save the Godot web template
         if: github.ref == 'refs/heads/main' && steps.templates.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ~/.local/share/godot/export_templates
+          path: ~/.cache/phone-racer/web-templates
           key: ${{ steps.templates.outputs.cache-primary-key }}
 
       - name: Package the game under the landing page

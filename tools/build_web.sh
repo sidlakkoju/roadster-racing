@@ -6,8 +6,8 @@
 #
 # Needs Emscripten 6.0.12 (matching Godot 4.8, set EMSDK or
 # install it in ~/.local/emsdk-6.0.12), a pinned Rust nightly with rust-src and the
-# wasm32-unknown-emscripten target, and the Godot web export template. The
-# script installs the Rust and template parts itself.
+# wasm32-unknown-emscripten target, and the web export template pinned in
+# tools/web/template.py. The script installs the Rust and template parts itself.
 #
 # Two results are kept in ~/.cache/phone-racer (PHONE_RACER_CACHE moves it) so that a
 # new checkout doesn't repeat them: the wasm library (tools/web/build_lib.sh) and the
@@ -28,20 +28,6 @@ if [[ ${RACER_PREBUILT_LIBS:-} == 1 ]]; then
   [[ -f "$root/game/bin/racer_godot.wasm" ]] || { echo "RACER_PREBUILT_LIBS is set but game/bin/racer_godot.wasm is missing" >&2; exit 1; }
 else
   "$root/tools/web/build_lib.sh"
-fi
-
-case "$(uname -s)" in
-  Darwin) templates="$HOME/Library/Application Support/Godot/export_templates/$version" ;;
-  *) templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$version" ;;
-esac
-# The one template the release export uses. It can be empty if an older fetch was interrupted.
-template=web_dlink_nothreads_release.zip
-if [[ ! -s "$templates/$template" ]]; then
-  tag=${version%.stable}-stable
-  echo "Fetching the Godot $tag web export template"
-  mkdir -p "$templates"
-  python3 "$root/tools/web/fetch_templates.py" \
-    "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_export_templates.tpz" "$templates" "$template"
 fi
 
 # The editor needs the native library to import and export.
@@ -106,6 +92,8 @@ if [[ ! -d "$web_game/.godot" && -d "$root/game/.godot" ]]; then
 fi
 python3 "$root/tools/web/web_textures.py" "$root/game" "$web_game"
 python3 "$root/tools/web/web_cars.py" "$web_game"
+# Exports with the engine pinned in tools/web/template.py, downloaded the first time.
+python3 "$root/tools/web/template.py" "$web_game"
 # The big files get content-hashed names so the page's service worker (game/web/sw.js)
 # can keep them until they change (tools/web/hash_names.py). The library's name is
 # in the pack, so it is renamed before the export, the rest after.
@@ -127,6 +115,7 @@ rm -f "$out.models.json"
 "$editor" --headless --export-pack "Web mobile" "$out/index.mobile.pck" >> "$out.log" 2>&1 || true
 grep -E "ERROR|SCRIPT ERROR" "$out.log" | head -20 || true
 [[ -f "$out/index.pck" && -f "$out/index.mobile.pck" ]] || { echo "export failed, see $out.log" >&2; exit 1; }
+python3 "$root/tools/web/template.py" --check "$out"
 # Godot compresses scenes and meshes in 4 KiB zstd blocks, which neither compress
 # well nor gzip on the way; recompress each as one block (tools/web/reblock_pack.py).
 python3 "$root/tools/web/reblock_pack.py" "$out"/index{,.mobile}.pck
