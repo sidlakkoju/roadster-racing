@@ -33,6 +33,7 @@ var garage
 var race: RaceDirector
 var recorder: LapRecorder
 var time: TimeControl
+var ghost: GhostRacer
 var guard: BoundsGuard
 var line_view: RacingLineView
 var assist: DriverAssist
@@ -290,6 +291,10 @@ func _ready() -> void:
 	time.name = "TimeControl"
 	time.drive = self
 	add_child(time)
+	ghost = GhostRacer.new()
+	ghost.name = "Ghost"
+	ghost.drive = self
+	add_child(ghost)
 	guard = BoundsGuard.new()
 	guard.name = "BoundsGuard"
 	guard.car = car
@@ -1312,10 +1317,10 @@ func start_hot_lap(lvl: float) -> void:
 	car.reset_to(PARK_SPAWN)
 	car.hold = true
 	car.visible = false
-	var ghost := race.start_hot_lap(car.tuning, lvl)
+	var rival := race.start_hot_lap(car.tuning, lvl)
 	_lap_start = -1.0
 	_track_index = -1
-	if ghost == null:
+	if rival == null:
 		car.visible = true
 		car.hold = false
 		return
@@ -1323,7 +1328,7 @@ func start_hot_lap(lvl: float) -> void:
 	if drizzle != null:
 		drizzle.refresh_grid()
 	show_planner(true)
-	_watch(ghost)
+	_watch(rival)
 
 
 func next_hot_lap() -> void:
@@ -1525,6 +1530,7 @@ func _update_lap() -> void:
 				best_lap = last_lap if best_lap < 0.0 else minf(best_lap, last_lap)
 				if solo_hot_lap and record and _trace.count(-1.0) < n * 0.1:
 					_best_trace = _trace.duplicate()
+				ghost.finish(idx, last_lap)
 			_lap_start = _clock
 			_last_trace = _trace
 			_trace = PackedFloat32Array()
@@ -1535,6 +1541,7 @@ func _update_lap() -> void:
 	if solo_hot_lap:
 		_record_trace(idx)
 	lap_time = _clock - _lap_start if _lap_start >= 0.0 else -1.0
+	ghost.record(idx, lap_time)
 
 
 func toggle_racing_line() -> void:
@@ -1785,6 +1792,7 @@ func restore_state(s: Array) -> void:
 	_clock = s[0]
 	if s[1] < _lap_start:
 		_trace = _last_trace
+		ghost.unfinish()
 	_lap_start = s[1]
 	_track_index = s[2]
 	lap_time = s[3]

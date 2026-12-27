@@ -458,6 +458,7 @@ func _draw_minimap(r: Rect2) -> void:
 			if Geometry2D.is_point_in_polygon(dot_pos, clip_shape):
 				draw_circle(dot_pos, 6.5, Color(0.81, 0.81, 0.81), true, -1.0, true)
 				draw_circle(dot_pos, 3.0, c.color, true, -1.0, true)
+	_draw_ghost(xf, clip_shape)
 	_draw_players(xf, inner)
 	var car_screen: Vector2 = xf * car_pos
 	var dir := Vector2.UP
@@ -607,6 +608,7 @@ func _draw_minimap_compact(r: Rect2) -> void:
 			var dp: Vector2 = xf * Vector2(cp.x, cp.z)
 			draw_circle(dp, 5.0, Color(0.1, 0.1, 0.1, 0.8), true, -1.0, true)
 			draw_circle(dp, 3.5, c.color, true, -1.0, true)
+	_draw_ghost(xf)
 	_draw_players(xf, r)
 	if board:
 		return
@@ -614,6 +616,16 @@ func _draw_minimap_compact(r: Rect2) -> void:
 	var ms: Vector2 = xf * Vector2(mp.x, mp.z)
 	draw_circle(ms, 8.5, Graphite.INK, true, -1.0, true)
 	draw_circle(ms, 6.5, who().color() if in_pane else ACCENT, true, -1.0, true)
+
+
+func _draw_ghost(xf: Transform2D, clip := PackedVector2Array()) -> void:
+	if not drive.ghost.shown():
+		return
+	var at := drive.ghost.car.global_position
+	var dot: Vector2 = xf * Vector2(at.x, at.z)
+	if clip.is_empty() or Geometry2D.is_point_in_polygon(dot, clip):
+		draw_circle(dot, 6.0, Graphite.INK, true, -1.0, true)
+		draw_circle(dot, 4.5, drive.ghost.color(), true, -1.0, true)
 
 
 func _draw_lap() -> void:
@@ -626,7 +638,14 @@ func _draw_lap() -> void:
 		var refs := drive.race.tune.reference_laps if drive.race.tune != null else PackedFloat32Array()
 		var lvl := AiSkill.suggest(drive.best_lap, refs)
 		foot = "Your pace ≈ AI level %.2f (%s) · L to race" % [lvl, AiSkill.level_name(roundf(lvl))]
-	_timer_card("Free drive", "last " + TimingBoard.lap_text(drive.last_lap) if drive.last_lap > 0.0 else "", TimingBoard.lap_text(drive.lap_time) if drive.lap_time >= 0.0 else "--:--.---", "best " + TimingBoard.lap_text(drive.best_lap), NAN, foot, foot_col)
+	var caption := "Free drive"
+	var delta := NAN
+	if drive.ghost.on() and not in_pane:
+		foot = drive.ghost.status()
+		delta = drive.ghost.delta()
+		if compact and drive.ghost.lap != null:
+			caption = "vs " + drive.ghost.lap.title
+	_timer_card(caption, "last " + TimingBoard.lap_text(drive.last_lap) if drive.last_lap > 0.0 else "", TimingBoard.lap_text(drive.lap_time) if drive.lap_time >= 0.0 else "--:--.---", "best " + TimingBoard.lap_text(drive.best_lap), delta, foot, foot_col)
 
 
 func _draw_top_speed() -> void:

@@ -81,6 +81,15 @@ Choose it on the **Mode** screen. It sets the AI level, which you can still chan
 
 In split screen everyone shares the difficulty. To change what a difficulty does, see [Difficulty presets](DIFFICULTY.md).
 
+## Racing a ghost
+
+Free drive can put a see-through car on the track to race. It can't touch you. Set **Ghost** on the **Mode** screen, or in **Settings** while a free drive is paused:
+
+- **My best** (blue) replays your best lap of this session on the track. Each car has its own, and so do rain and dry. Hot laps and race laps count too.
+- **Next AI** (purple) is the slowest AI level that beats your best lap, so it moves up as you get faster. Before your first lap it is Rookie. Once you beat Alien, it is your own best lap.
+
+The ghost starts each lap when you cross the line. The timer shows the gap to it at the same place on the track. There is no ghost in split screen.
+
 ## Garage and tuning
 
 - **Lineup** (G) shows the cars side by side. **Rims** (R) changes the wheels, and on the Roadster also the brake calipers. In the Roadster's wheel view, C changes the caliper colour, B takes the wheel off to show the brake and Space shows the whole car. None of this affects handling. The game remembers your choices for each car.

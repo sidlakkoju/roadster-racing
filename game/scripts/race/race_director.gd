@@ -82,8 +82,13 @@ static func planning_tuning(tuning: CarTuning, wet_pavement: bool) -> CarTuning:
 
 ## AI-only tuning. Reserve up to 10% of wet grip for simultaneous braking
 ## and steering corrections. Easier levels already leave more margin.
-func _ai_grip_scale() -> float:
-	return lerpf(0.94, 0.90, clampf((level - 1.0) * 0.5, 0.0, 1.0)) if track.wet else 1.0
+func _ai_grip_scale(lvl := level) -> float:
+	return lerpf(0.94, 0.90, clampf((lvl - 1.0) * 0.5, 0.0, 1.0)) if track.wet else 1.0
+
+
+## The grip the AI at a level plans with in this car and weather.
+func ai_grip(tuning: CarTuning, lvl: float) -> float:
+	return planning_tuning(tuning, track.wet).tire_grip * _ai_grip_scale(lvl)
 
 
 func set_wet(wet: bool, tuning: CarTuning) -> void:

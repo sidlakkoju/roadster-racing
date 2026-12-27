@@ -256,6 +256,10 @@ func units_index() -> int:
 	return maxi(SpeedUnits.IDS.find(settings().units), 0)
 
 
+func ghost_index() -> int:
+	return maxi(GhostRacer.MODES.find(settings().ghost), 0)
+
+
 func split_index() -> int:
 	return maxi(LocalPlayers.DIRECTIONS.find(settings().split_direction), 0)
 
@@ -331,6 +335,11 @@ func set_value(key: String, value: Variant) -> bool:
 				return false
 			_other_mode = ""
 			s.mode = String(value)
+		"ghost":
+			var ghost: String = GhostRacer.MODES[clampi(int(value), 0, GhostRacer.MODES.size() - 1)] if value is int or value is float else String(value)
+			if not ghost in GhostRacer.MODES:
+				return false
+			s.ghost = ghost
 		"difficulty":
 			var to_id: String = DifficultyPreset.IDS[clampi(int(value), 0, DifficultyPreset.IDS.size() - 1)] if value is int or value is float else String(value)
 			if not to_id in DifficultyPreset.IDS:
@@ -401,6 +410,8 @@ func step(key: String, dir: int) -> void:
 		"mode":
 			var list := modes()
 			set_value("mode", list[posmod(list.find(mode()) + dir, list.size())])
+		"ghost":
+			set_value(key, posmod(ghost_index() + dir, GhostRacer.MODES.size()))
 		"difficulty":
 			set_value(key, clampi(DifficultyPreset.IDS.find(settings().difficulty) + dir, 0, DifficultyPreset.IDS.size() - 1))
 		"ai_level":
