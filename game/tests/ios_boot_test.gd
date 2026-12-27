@@ -73,7 +73,7 @@ func _run() -> void:
 		# In the device pack, switching back to the stock track used to
 		# dispatch its entire baked preload list again from a pool worker.
 		drive.rebuild_for_track("circuit")
-		_check(drive._pacer != null and drive._next_task < 0, "Track changes use paced loading on Metal")
+		_check(drive._pacer != null and drive._next_job == null, "Track changes use paced loading on Metal")
 		for frame in 1200:
 			await process_frame
 			if current_scene is DriveScene and current_scene != drive:

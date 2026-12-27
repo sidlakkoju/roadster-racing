@@ -5,7 +5,7 @@ extends CanvasLayer
 ## change does (DriveScene.rebuild_for_track), then hands over to the game.
 ##
 ## Keep game classes out of the types here. Naming one compiles its scripts before
-## this scene can draw its first frame.
+## this scene can draw its first frame. LoadJob is small and names no others.
 
 const DRIVE := "res://scenes/drive.tscn"
 const BAKED_SHADERS := "res://.godot/shader_cache"
@@ -29,10 +29,7 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	if OS.has_feature("template") and OS.has_feature("macos"):
 		drop_replaced_shaders_once(SAVED_SHADERS, BAKED_SHADERS, DROPPED_FOR)
-	ResourceLoader.load_threaded_request(DRIVE)
-	while ResourceLoader.load_threaded_get_status(DRIVE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		await tree.process_frame
-	var drive := _new_drive(ResourceLoader.load_threaded_get(DRIVE))
+	var drive := _new_drive(await _load_drive())
 	if not _closing:
 		await drive.prebuild()
 		await tree.process_frame
@@ -46,6 +43,21 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	queue_free()
+
+
+func _load_drive() -> PackedScene:
+	var tree := get_tree()
+	if LoadJob.small_pool():
+		var loaded: Array[PackedScene] = []
+		var job := LoadJob.new(func() -> void: loaded.append(load(DRIVE)), "Load the game")
+		while not job.done():
+			await tree.process_frame
+		job.finish()
+		return loaded[0]
+	ResourceLoader.load_threaded_request(DRIVE)
+	while ResourceLoader.load_threaded_get_status(DRIVE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await tree.process_frame
+	return ResourceLoader.load_threaded_get(DRIVE)
 
 
 func _new_drive(scene: PackedScene) -> Node:

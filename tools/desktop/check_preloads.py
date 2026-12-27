@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from web import reblock_pack
 from web.split_pck import Pack
 
-PRELOAD = re.compile(r'\bpreload\(\s*"([^"]+)"')
+PRELOAD = re.compile(r"""\bpreload\(\s*(["'])(.+?)\1""")
 TARGET = re.compile(r'^path(?:\.\w+)?="(.*?)"', re.M)
-PATH = re.compile(rb"res://[\w@./ -]+?\.\w+")
+PATH = re.compile(rb"res://[\w@./ -]+\.\w+")
 
 
 def contents(pack, path):
@@ -63,18 +63,19 @@ def problems(pack, project):
         script = "res://" + file.relative_to(project).as_posix()
         if script not in pack.by_path and script + ".remap" not in pack.by_path:
             continue
-        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
-            for path in PRELOAD.findall(line.split("#")[0]):
-                if "://" not in path:
-                    path = "res://" + posixpath.normpath(posixpath.join(posixpath.dirname(script[6:]), path))
-                if path.endswith(".gd"):
-                    continue
-                if contents(pack, path) is None:
-                    found.append(f"{script}:{number} preloads {path}, which isn't in the pack")
-                    continue
-                inside = script_in(pack, path, set())
-                if inside:
-                    found.append(f"{script}:{number} preloads {path}, which carries {inside}")
+        code = "\n".join(line.split("#")[0] for line in file.read_text(encoding="utf-8").splitlines())
+        for match in PRELOAD.finditer(code):
+            number, path = code.count("\n", 0, match.start()) + 1, match[2]
+            if "://" not in path:
+                path = "res://" + posixpath.normpath(posixpath.join(posixpath.dirname(script[6:]), path))
+            if path.endswith(".gd"):
+                continue
+            if contents(pack, path) is None:
+                found.append(f"{script}:{number} preloads {path}, which isn't in the pack")
+                continue
+            inside = script_in(pack, path, set())
+            if inside:
+                found.append(f"{script}:{number} preloads {path}, which carries {inside}")
     return found
 
 

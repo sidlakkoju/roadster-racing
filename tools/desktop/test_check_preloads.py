@@ -48,6 +48,11 @@ class CheckPreloads(unittest.TestCase):
                             "inner.tres": b'path="res://helper.gd"'})
         self.assertIn("carries res://helper.gd", found[0])
 
+    def test_other_ways_to_write_a_preload(self):
+        script = "# preload('old.tres')\nconst A := preload('res://rock.v2.tres')\nconst B := preload(\n\t\"res://rock.v2.tres\")\n"
+        found = self.found({"rock.v2.tres": b'path="res://inner.v2.tres"', "inner.v2.tres": b'path="res://helper.gd"'}, script)
+        self.assertEqual([line.split(" ")[0] for line in found], ["res://world/trees.gd:2", "res://world/trees.gd:3"])
+
     def test_built_in_script_fails(self):
         found = self.found({"world/rock.jpg.import": REMAP % b"res", ".godot/imported/rock.res": b"RSRC\0GDScript\0script/source\0"})
         self.assertIn("built-in script", found[0])

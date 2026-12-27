@@ -90,6 +90,10 @@ var defer_terrain_collision := false
 var finished := false
 ## Keep the packed scenes in ResourceLoader's cache until finish() takes their meshes.
 var _models: Array[Resource] = []
+## Whether to load those scenes ahead. Headless runs don't draw them; a test sets this.
+static var load_ahead := DisplayServer.get_name() != "headless"
+var _missing := PackedStringArray()
+var _loading: LoadJob
 ## The worker cooking the terrain's collision (see prepare_terrain_space), empty when none.
 var _cook := {}
 
@@ -143,12 +147,11 @@ func prepare(pacer: BuildPacer = null) -> void:
 		push_error("the playground's tarmac could not be set")
 	if elevated:
 		crossings = native.crossings()
-	var requested := PackedStringArray()
 	# Parallel scene loads can exhaust the workers Metal needs to compile
 	# shaders. On iPhone, finish() loads each model as it places the scenery.
-	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") \
-			and DisplayServer.get_name() != "headless":
-		requested = _request_models()
+	if custom and not is_inside_tree() and pacer == null and not OS.has_feature("ios_metal") and load_ahead:
+		_missing = _missing_models()
+	_start_models()
 	_stage(0.55, "Laying the road")
 	if pacer != null:
 		await pacer.frame()
@@ -170,7 +173,9 @@ func prepare(pacer: BuildPacer = null) -> void:
 		lay_by = RefillPad.lay_by(self)
 	if elevated:
 		await _build_terrain(pacer)
+	_start_models()
 	await surfaces.build(pacer)
+	_start_models()
 	if with_frontier and elevated:
 		_stage(0.75, "Raising mountains and filling the sea")
 		if pacer != null:
@@ -178,16 +183,30 @@ func prepare(pacer: BuildPacer = null) -> void:
 		frontier = Frontier.new()
 		add_child(frontier)
 		await frontier.build(bounds.grow(TERRAIN_MARGIN), pacer)
-	# Pair every request even if the player has since selected another track.
-	for path in requested:
-		_models.append(ResourceLoader.load_threaded_get(path))
+	if _loading != null:
+		_loading.finish()
+		_loading = null
+	else:
+		_load_models()
 	prepared = true
 	_stage(0.8, "Placing barriers and buildings")
 
 
+## Loads the missing models beside the track build. A launch loads its cars at first, so
+## this asks again after each step, and prepare() loads them itself if there was never room.
+func _start_models() -> void:
+	if _loading == null and not _missing.is_empty() and LoadJob.has_room():
+		_loading = LoadJob.new(_load_models, "Load track models")
+
+
+func _load_models() -> void:
+	for path in _missing:
+		_models.append(load(path))
+
+
 ## In a worker build, overlap loading the large venue and crossing models
 ## with the road meshes. The usual catalogue still decides what gets placed.
-func _request_models() -> PackedStringArray:
+func _missing_models() -> PackedStringArray:
 	var names := []
 	if OS.get_environment("FURNITURE") != "0" and OS.get_environment("FURNITURE_HD") != "0":
 		var pad := native.paddock()
@@ -208,7 +227,7 @@ func _request_models() -> PackedStringArray:
 		for key in ["portal", "lining", "parapet", "deck"]:
 			if spec.has(key):
 				names.append(spec[key])
-	return FurnitureCatalog.request_models(names)
+	return FurnitureCatalog.missing_models(names)
 
 
 ## Structures and furniture. They make many rendering calls, each of which would wait a
