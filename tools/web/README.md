@@ -25,8 +25,8 @@ tools/build_web.sh --serve      # then open http://localhost:8060
 
 Use Godot 4.8 stable on `PATH` or point `GODOT` at its executable.
 The first run installs Emscripten 6.0.12 (in `~/.local/emsdk-6.0.12`, or `$EMSDK`), a
-pinned nightly Rust toolchain (`rust_nightly` in the script) with the `wasm32-unknown-emscripten` target, and Godot's web
-export templates. It builds the Rust library as a wasm side module
+pinned nightly Rust toolchain (`rust_nightly` in the script) with the `wasm32-unknown-emscripten` target, and the
+[web engine](#the-web-engine). It builds the Rust library as a wasm side module
 (`tools/web/build_lib.sh`, which the `Web` workflow runs only when its inputs change) and exports
 `game/` with the `Web` preset to `build/web`. Set `PHONE_RACER_SIGNAL` to the pairing
 server's `wss://` URL to bake it into `config.js`; `?signal=` overrides it.
@@ -232,6 +232,24 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   quiets it while the page is hidden and tells the game, which pauses a race on
   touch as the iOS app does (`web_page.gd`), and answers a lost WebGL context with
   a message and a Reload button instead of the engine's alert.
+
+## The web engine
+
+The page doesn't run Godot's official web template. `tools/web/template.py` pins one
+from [godot-dlss](https://github.com/sidlakkoju/godot-dlss), the fork the PC players use,
+by release and SHA-256. It has no DLSS. It starts the game sooner because it skips the
+default version of every scene shader, which nothing here draws. It also prepares
+terrain collision faster.
+
+- **Go back to Godot's engine:** set `USE = "stock"` in `template.py` and merge. The
+  engine files are named after their content, so players get the other engine on their
+  next visit and download nothing else.
+- **Update it:** publish a release of the fork with the file its `Web template` workflow
+  built, then change the tag in `FORK` and its SHA-256.
+- **Compare both:** `RACER_WEB_TEMPLATE=stock tools/build_web.sh` or `=fork`.
+
+A download with another SHA-256 stops the build, and so does an export whose engine isn't
+the pinned one. `python3 tools/web/test_template.py` tests this.
 
 ## The phone link
 
