@@ -71,7 +71,12 @@ func _run() -> void:
 	drive.set_graphics(1)
 	drive.race.state = RaceDirector.State.RACING
 	panel._scripted = false
+	prefs.auto_quality = false
 	await _frames()
+	_check(not panel._measuring, "a fixed preset doesn't measure GPU time")
+	prefs.auto_quality = true
+	await _frames()
+	_check(panel._measuring and RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()) > 0.0, "Auto measures GPU time")
 	panel._wanted = 2
 	await _frames()
 	_check(drive.menu.graphics_index() == 1, "a race keeps its quality when Auto wants more")

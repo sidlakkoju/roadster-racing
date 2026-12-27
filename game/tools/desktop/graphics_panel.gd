@@ -18,6 +18,8 @@ static var _show_counter := false
 # Keep the levels Auto has ruled out at this size, or every new track tries them again.
 static var _auto: AutoQuality
 static var _last_size := Vector2i.ZERO
+# The window outlives the track, and so does this.
+static var _measuring := false
 var counter := preload("fps_counter.gd").new()
 var drive: DriveScene
 var focus := PRESET
@@ -75,8 +77,6 @@ func _ready() -> void:
 		_tiers.append("ULTRA RT" if tier == "rt" else tier.to_upper())
 	get_window().size_changed.connect(_resize_scene)
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
-	if not _scripted:
-		RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), true)
 	_resize_scene.call_deferred()
 	if drive.carried_settings == null and not _scripted:
 		_restore_display.call_deferred()
@@ -151,11 +151,20 @@ func _frame_drawn() -> void:
 	_drawn = Time.get_ticks_usec()
 
 
+# Only Auto needs GPU times, so a fixed preset doesn't pay for them.
+func _measure_gpu(on: bool) -> void:
+	if on != _measuring:
+		_measuring = on
+		RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), on)
+
+
 func _update(_delta: float) -> void:
 	_collect()
 	if _scripted or not drive.race.settings.auto_quality or Graphics.env_tier_set():
 		_cancel()
+		_measure_gpu(false)
 		return
+	_measure_gpu(true)
 	var output := _scene_size()
 	if _last_size != output:
 		_last_size = output
