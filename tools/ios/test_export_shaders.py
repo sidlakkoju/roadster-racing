@@ -62,6 +62,9 @@ class ExportShaders(unittest.TestCase):
         ios.mkdir(parents=True)
         for name in ("export.sh", "check_shaders.py", "metal_sync.cpp"):
             shutil.copy(HERE / name, ios)
+        for name in ("web/reblock_pack.py", "web/split_pck.py", "desktop/baked_shaders.py"):
+            (self.root / "tools" / name).parent.mkdir(exist_ok=True)
+            shutil.copy(HERE.parent / name, self.root / "tools" / name)
         (self.root / "ios.zip").touch()
         self.script("editor", EDITOR)
         self.script("bin/xcrun", XCRUN)
@@ -94,12 +97,14 @@ class ExportShaders(unittest.TestCase):
     def assert_blocked(self, result):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("error: Metal shaders were not fully baked", result.stdout)
+        self.assertNotIn("compressed resources", result.stdout)
         self.assertNotIn("Xcode project exported", result.stdout)
 
     def test_compiled_release_passes(self):
         result = self.export()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("2 compiled, 0 source only", result.stdout)
+        self.assertIn("compressed resources", result.stdout)
         self.assertIn("Xcode project exported", result.stdout)
         self.assertEqual((self.root / "xcrun.log").read_text(), "--no-cache --sdk iphoneos metal --version\n")
 
@@ -126,6 +131,7 @@ class ExportShaders(unittest.TestCase):
         result = self.export(mode="debug", libraries=(b"",), log=WARNING)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("warning: Metal shaders were not fully baked", result.stdout)
+        self.assertNotIn("compressed resources", result.stdout)
 
 
 if __name__ == "__main__":
