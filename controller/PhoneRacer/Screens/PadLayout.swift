@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Where the controls go on an iPad, held by its sides with both hands.

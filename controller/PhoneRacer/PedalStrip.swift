@@ -49,6 +49,8 @@ final class PedalStripView: UIView {
     private let number = UILabel()
     private let label = UILabel()
     private var active = Set<UITouch>()
+    private var gripping: UITouch?
+    private var gripShift: CGFloat = 0
     private var value: Float = 0
     private let updates = DriveUpdates()
     var visual: UIEdgeInsets = .zero
@@ -152,6 +154,8 @@ final class PedalStripView: UIView {
         let edge = kind == .brake ? p.x : bounds.width - p.x
         guard active.isEmpty, edge > Self.palm else { return false }
         visual = onGrip(p.y)
+        gripping = touch
+        gripShift = trackFrame.midY - p.y
         setNeedsLayout()
         return true
     }
@@ -166,13 +170,18 @@ final class PedalStripView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        active.subtract(touches)
+        lift(touches)
         update(touches, event)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        active.subtract(touches)
+        lift(touches)
         update(touches, event)
+    }
+
+    private func lift(_ touches: Set<UITouch>) {
+        active.subtract(touches)
+        if let gripping, touches.contains(gripping) { self.gripping = nil }
     }
 
     override func didMoveToWindow() {
@@ -184,7 +193,7 @@ final class PedalStripView: UIView {
         let range = travel
         var next: CGFloat = 0
         for touch in active {
-            let y = TouchTime.newest(touch, event).location(in: self).y
+            let y = TouchTime.newest(touch, event).location(in: self).y + (touch === gripping ? gripShift : 0)
             next = max(next, (range.maxY - y) / range.height)
         }
         value = Float(min(max(next, 0), 1))

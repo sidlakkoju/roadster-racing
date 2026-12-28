@@ -241,7 +241,7 @@ struct ContentView: View {
             lookBackButton
                 .frame(width: l.lookBack.width, height: l.lookBack.height)
                 .offset(x: l.lookBack.minX, y: l.lookBack.minY)
-            lookPad
+            lookPad()
                 .frame(width: l.lookAround.width, height: l.lookAround.height)
                 .offset(x: l.lookAround.minX, y: l.lookAround.minY)
                 .allowsHitTesting(false)
@@ -280,7 +280,7 @@ struct ContentView: View {
             lookLock(pad: l.lookAround, target: l.lockTarget, area: l.center)
                 .allowsHitTesting(false)
             lookBackButton.placed(l.lookBack)
-            lookPad.placed(l.lookAround)
+            lookPad(hintLines: 2).placed(l.lookAround)
                 .allowsHitTesting(false)
             pauseTile.placed(l.pause)
             rewindTile.placed(l.rewind)
@@ -886,7 +886,7 @@ struct ContentView: View {
 
     private static let lookBlue = Color(red: 0.184, green: 0.42, blue: 1)
 
-    private var lookPad: some View {
+    private func lookPad(hintLines: Int = 1) -> some View {
         let on = look.holding || look.locked
         let title: String
         let hint: String
@@ -932,8 +932,8 @@ struct ContentView: View {
                         .font(Gr.mono(9))
                         .tracking(0.6)
                         .opacity(0.75)
+                        .lineLimit(hintLines)
                 }
-                .lineLimit(1)
                 .minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 14)
