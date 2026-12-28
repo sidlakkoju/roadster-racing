@@ -1,14 +1,15 @@
-class_name SkyAhead
+class_name ShaderAhead
 extends Node3D
-## Builds the shaders that only another sky needs while the desktop menu is idle.
+## Builds shaders before they are first needed, while the desktop menu is idle.
 ##
-## The first switch to Rain used to hold one frame for over a second: the wet road, the
-## drops on the glass, the wiper, the spray and the beads on the paint each need new
-## pipelines, and drawing waits for them. Night has its own water, and a game launched
-## in the rain or at night has yet to build the dry road or the daytime water. Godot
-## builds the pipelines of a mesh that is in the scene but hidden on its worker threads.
-## So this adds a hidden mesh for each of those shaders, one step at a time, with the
-## vertex layout the real one has. Nothing here is ever drawn, and the car and track
+## Drawing waits for a shader's pipelines. Starting a drive, the first look from the
+## driver's seat and the first change of sky each bring dozens, and used to hold one frame
+## for a second or more: the driver and the thrusters, the cabin, then the wet road, the
+## drops on the glass and the beads on the paint. Night has its own water, and a game
+## launched in the rain or at night has yet to build the dry road or the daytime water.
+## Godot builds the pipelines of a mesh that is in the scene but hidden on its worker
+## threads. So this adds a hidden mesh for each of those shaders, a step at a time, with
+## the vertex layout the real one has. Nothing here is ever drawn, and the car and track
 ## aren't changed.
 ##
 ## The web version warms its shaders by drawing them (ShaderWarmup), and the iPhone
@@ -23,7 +24,11 @@ const SETTLE := 1.0
 const GAP := 0.5
 const SLOW_GAP := 1.5
 const MANY_CORES := 12
+const CABIN_BATCH := 5
+## The mist off the Roadster's thrusters, the rear view in the cabin and the GT3 RS's exhaust.
+const DRIVE := ["res://scripts/car/cold_gas_mist.gdshader", "res://tools/rain/rear_feed.gdshader", "res://tools/rain/gt3_exhaust.gdshader"]
 const Driver := preload("res://scripts/rain/driver.gd")
+const ColdGas := preload("res://scripts/car/cold_gas.gd")
 
 var drive: DriveScene
 ## True once every hidden mesh is in the scene.
@@ -42,19 +47,17 @@ static func enabled() -> bool:
 
 func _init(scene: DriveScene) -> void:
 	drive = scene
-	name = "SkyAhead"
+	name = "ShaderAhead"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _process(delta: float) -> void:
-	var car := drive.car
-	if not (drive.menu.active or drive.time.paused) or car == null or car.definition == null or drive.lighting().preset == null:
+	var car := _car()
+	if not (drive.menu.active or drive.time.paused) or car == null or car.definition == null:
 		_still = 0.0
 		return
 	# A car or quality change brings other shaders.
-	var display := _shown_car()
-	var shown := "%s %s %s %s" % [car.definition.id, display.definition.id if display != null and display.definition != null else "",
-			Graphics.tier, drive.track.surfaces._metal_rays]
+	var shown := "%s %s %s" % [car.definition.id, Graphics.tier, drive.track.surfaces._metal_rays]
 	if shown != _shown:
 		_shown = shown
 		_still = 0.0
@@ -66,11 +69,21 @@ func _process(delta: float) -> void:
 		step()
 
 
+## The car the menu shows, which is the one that will drive, or the one on the track.
+func _car() -> Car:
+	var room := drive.showroom
+	if room != null and room.active and is_instance_valid(room.display):
+		return room.display
+	return drive.car
+
+
 ## Lists the work for the current car and quality.
 func plan() -> void:
 	clear()
-	_steps.assign([_pavement.bind(0), _pavement.bind(1), _pavement.bind(2), _quad.bind("drizzle"), _quad.bind("spray"), _windscreen,
-			_driver_meshes, _driver, _beads, _water])
+	_steps.assign([_driver_meshes, _driver, _jet, _quads.bind(DRIVE), _screen, _cabin,
+			_pavement.bind(0), _pavement.bind(1), _pavement.bind(2), _quads.bind(["res://scripts/rain/drizzle.gdshader"]),
+			_quads.bind(["res://scripts/rain/spray.gdshader"]), _windscreen,
+			_beads, _water])
 
 
 ## Lets go of the meshes at once, so none outlives the car or track it came from.
@@ -90,6 +103,56 @@ func step() -> void:
 		done = true
 	else:
 		(_steps.pop_front() as Callable).call()
+
+
+## The jet at each of the Roadster's thrusters.
+func _jet() -> void:
+	if _car().definition.id == "roadster" and _car().model() != null:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/car/cold_gas.gdshader")
+		_add(ColdGas._column_mesh(m), 0, m)
+
+
+## Effects drawn on quads: one a step, as each has a shader of its own.
+func _quads(paths: Array) -> void:
+	var path: String = paths[0]
+	if paths.size() > 1:
+		_steps.push_front(_quads.bind(paths.slice(1)))
+	var tools_only := path.begins_with("res://tools/")
+	if tools_only and not (Graphics.realistic() and _has_cabin()):
+		return
+	var m := ShaderMaterial.new()
+	m.shader = Graphics.shader(path, false, "PORTABLE_RAIN") if path.ends_with("/spray.gdshader") and not Graphics.realistic() else load(path)
+	_add(QuadMesh.new(), 0, m)
+
+
+## The GT3 RS's instruments, live only from the driver's seat.
+func _screen() -> void:
+	var model := _car().model()
+	if model == null or _car().definition.id != "gt3rs" or model._screen == null:
+		return
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/car/gt3rs_display.gdshader")
+	for k in model._screen.mesh.get_surface_count():
+		_add(model._screen.mesh, k, m)
+
+
+## The cabin as the driver sees it, without the fade it has from outside. A few materials
+## a step: this comes back until there are none left.
+func _cabin() -> void:
+	var car := _car()
+	if car.model() == null:
+		return
+	var batch: Array[Material] = []
+	for mi in car.model()._cabin:
+		var bases: Array = mi.get_meta("gfx_base", [])
+		for k in mi.mesh.get_surface_count():
+			var own: Material = bases[k] if k < bases.size() else null
+			var m: Material = own if own != null else mi.mesh.surface_get_material(k)
+			if m != null and (m in batch or batch.size() < CABIN_BATCH) and _add(mi.mesh, k, m) and m not in batch:
+				batch.append(m)
+	if not batch.is_empty():
+		_steps.push_front(_cabin)
 
 
 ## The wet road, or the dry one if it's raining.
@@ -120,18 +183,10 @@ func _water() -> void:
 					_add(mi.mesh, k, other)
 
 
-## The falling rain (`drizzle`) and the tyre `spray` are both drawn on quads.
-func _quad(what: String) -> void:
-	var path := "res://scripts/rain/%s.gdshader" % what
-	var m := ShaderMaterial.new()
-	m.shader = Graphics.shader(path, false, "PORTABLE_RAIN") if what == "spray" and not Graphics.realistic() else load(path)
-	_add(QuadMesh.new(), 0, m)
-
-
 ## Fits the wiper and wet glass to the car, copies what they would draw and takes them
 ## off again, all before the next frame.
 func _windscreen() -> void:
-	var car := drive.car
+	var car := _car()
 	if car.definition.id == "classic":
 		var drops := ShaderMaterial.new()
 		drops.shader = load("res://scripts/rain/droplets.gdshader") if Graphics.realistic() \
@@ -156,7 +211,7 @@ func _driver_meshes() -> void:
 
 
 func _driver() -> void:
-	var car := drive.car
+	var car := _car()
 	if not _has_cabin() or car.model().scene.has_node("Pilot"):
 		return
 	var driver: Node3D = Driver.new()
@@ -165,30 +220,22 @@ func _driver() -> void:
 	driver.free()
 
 
-## Rain lays beads over the paint, the carbon and the lamps (tools/rain/finish.gd), on the
-## car the menu shows too.
+## Rain lays beads over the paint, the carbon and the lamps (tools/rain/finish.gd).
 func _beads() -> void:
-	if not Graphics.realistic():
+	if not Graphics.realistic() or not _has_cabin():
 		return
 	var beads := ShaderMaterial.new()
 	beads.shader = load("res://tools/rain/beads.gdshader")
-	for car: Car in [drive.car, _shown_car()]:
-		if car == null or car.model() == null or car.definition.id not in ["gt3rs", "roadster"]:
-			continue
-		for mi: MeshInstance3D in car.model().find_children("*", "MeshInstance3D", true, false):
-			if mi.mesh != null:
-				for k in mi.mesh.get_surface_count():
-					_add(mi.mesh, k, beads)
-
-
-func _shown_car() -> Car:
-	return drive.showroom.display if drive.showroom != null and is_instance_valid(drive.showroom.display) else null
+	for mi: MeshInstance3D in _car().model().find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null:
+			for k in mi.mesh.get_surface_count():
+				_add(mi.mesh, k, beads)
 
 
 ## The cars that rain fits with a wiper and a driver (Car._fit_rain).
 func _has_cabin() -> bool:
-	var model := drive.car.model()
-	return model != null and model.steering_wheel != null and drive.car.definition.id in ["gt3rs", "roadster"]
+	var model := _car().model()
+	return model != null and model.steering_wheel != null and _car().definition.id in ["gt3rs", "roadster"]
 
 
 func _copy(part: Node) -> void:
@@ -203,26 +250,29 @@ func _copy(part: Node) -> void:
 					_add(mi.mesh, k, m)
 
 
-## What a pipeline depends on here: the shader and the vertex layout.
-static func key(mesh: Mesh, surface: int, shader: Shader) -> String:
+## What a pipeline depends on here: the shader and the vertex layout. The engine picks a
+## built-in material's shader from its settings, so those count by material.
+static func key(mesh: Mesh, surface: int, material: Material) -> String:
+	var look: Object = (material as ShaderMaterial).shader if material is ShaderMaterial else material
 	var array := mesh as ArrayMesh
 	if array == null:
-		return "%d" % shader.get_instance_id()
-	return "%d %d %d" % [shader.get_instance_id(), array.surface_get_format(surface), array.surface_get_primitive_type(surface)]
+		return "%d" % look.get_instance_id()
+	return "%d %d %d" % [look.get_instance_id(), array.surface_get_format(surface), array.surface_get_primitive_type(surface)]
 
 
 func covers(pair: String) -> bool:
 	return _added.has(pair)
 
 
-## One hidden mesh for each pair of shader and vertex layout.
-func _add(mesh: Mesh, surface: int, material: ShaderMaterial) -> void:
-	var pair := key(mesh, surface, material.shader)
+## One hidden mesh for each pair of shader and vertex layout. False if it was there.
+func _add(mesh: Mesh, surface: int, material: Material) -> bool:
+	var pair := key(mesh, surface, material)
 	if _added.has(pair):
-		return
+		return false
 	_added[pair] = true
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.visible = false
 	mi.set_surface_override_material(surface, material)
 	add_child(mi)
+	return true

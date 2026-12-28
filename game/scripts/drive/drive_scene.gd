@@ -394,8 +394,8 @@ func _ready() -> void:
 			_warm_up(Callable(), track.build_terrain_collision, true)
 		else:
 			_warm_up()
-	elif SkyAhead.enabled():
-		add_child(SkyAhead.new(self))
+	elif ShaderAhead.enabled():
+		add_child(ShaderAhead.new(self))
 
 
 ## Builds what a launch needs before this scene enters the tree, on a worker like a
