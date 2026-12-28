@@ -12,6 +12,8 @@ struct NavigationPad: View {
     let onRewind: (Bool) -> Void
     @State private var naming = false
     @State private var name = ""
+    @AppStorage("gripLeft") private var gripLeft = PadLayout.defaultGrip
+    @AppStorage("gripRight") private var gripRight = PadLayout.defaultGrip
 
     private func startNaming() {
         name = store.track?.name ?? ""
@@ -27,49 +29,14 @@ struct NavigationPad: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            HStack(spacing: width * 0.03) {
-                ArrowPad { send($0, held: $1) }
-                    .id(panel) // A held arrow must not carry on into the next panel.
-                    .frame(width: width * 0.42)
-                VStack(spacing: 8) {
-                    Button(action: onSettings) {
-                        Image(systemName: "iphone.gen3")
-                            .font(.title2)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Controller settings")
-                    shortcuts
-                }
-                .font(Gr.title(15))
-                .foregroundStyle(Gr.soft)
-                .frame(maxWidth: .infinity)
-                // The two buttons fill the right side, for a thumb that finds them by feel.
-                VStack(spacing: 12) {
-                    Button {
-                        if panel == "rename" { startNaming() } else { send("select") }
-                    } label: {
-                        Text(["layout", "tuning"].contains(panel) ? "Save" : panel == "rename" ? "Type" : "Select")
-                            .font(Gr.display(28))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .foregroundStyle(Gr.ink)
-                            .background(Gr.amber, in: RoundedRectangle(cornerRadius: 22))
-                    }
-                    Button { send("back") } label: {
-                        Text(panel == "pause" ? "Resume" : "Back")
-                            .font(Gr.display(22))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Gr.tile, in: RoundedRectangle(cornerRadius: 22))
-                    }
-                    .frame(height: geo.size.height * 0.36)
-                }
-                .padding(.vertical, 10)
-                .frame(width: width * 0.3)
+            if PadLayout.fits(geo.size) {
+                padBody(PadLayout(size: geo.size, left: gripLeft, right: gripRight))
+            } else {
+                phoneBody(geo.size)
+                    .padding(.horizontal, 16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 16)
+        .ignoresSafeArea(edges: UIDevice.current.userInterfaceIdiom == .pad ? .all : [])
         .foregroundStyle(.white)
         .buttonStyle(GrPress())
         // The game asks for a name, and the phone is the keyboard.
@@ -81,6 +48,89 @@ struct NavigationPad: View {
                 .textInputAutocapitalization(.words)
             Button("Save") { store.renameTrack(store.state.track, to: name) }
             Button("Cancel", role: .cancel) { send("back") }
+        }
+    }
+
+    private func phoneBody(_ size: CGSize) -> some View {
+        let width = size.width - 32
+        return HStack(spacing: width * 0.03) {
+            ArrowPad { send($0, held: $1) }
+                .id(panel) // A held arrow must not carry on into the next panel.
+                .frame(width: width * 0.42)
+            VStack(spacing: 8) {
+                settingsButton("iphone.gen3")
+                shortcuts
+            }
+            .font(Gr.title(15))
+            .foregroundStyle(Gr.soft)
+            .frame(maxWidth: .infinity)
+            // The two buttons fill the right side, for a thumb that finds them by feel.
+            actions(back: size.height * 0.36)
+                .padding(.vertical, 10)
+                .frame(width: width * 0.3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The same controls in one cluster per thumb, at the sides of the iPad.
+    private func padBody(_ l: PadLayout) -> some View {
+        let reach = l.size.width - l.shortcuts.minX
+        return ZStack(alignment: .topLeading) {
+            // Tapping above or below the buttons brings them to the thumb.
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: reach, height: l.size.height)
+                .offset(x: l.shortcuts.minX)
+                .onTapGesture(coordinateSpace: .global) { gripRight = l.grip(at: $0.y) }
+                .accessibilityHidden(true)
+            ArrowPad(onArrow: { send($0, held: $1) }, arrows: l.arrowPad, onGrip: { gripLeft = l.grip(at: $0) })
+                .id(panel)
+                .frame(width: l.arrowPad.maxX + PadLayout.side, height: l.size.height)
+            settingsButton("ipad.gen2.landscape")
+                .frame(width: 120)
+                .frame(width: l.size.width)
+                .offset(y: 40)
+            VStack(spacing: 10) { shortcuts }
+                .font(Gr.title(17))
+                .foregroundStyle(Gr.soft)
+                .frame(width: l.shortcuts.width, height: l.shortcuts.height)
+                .offset(x: l.shortcuts.minX, y: l.shortcuts.minY)
+            actions(back: 118)
+                .frame(width: l.actions.width, height: l.actions.height)
+                .offset(x: l.actions.minX, y: l.actions.minY)
+        }
+        .frame(width: l.size.width, height: l.size.height, alignment: .topLeading)
+    }
+
+    private func settingsButton(_ symbol: String) -> some View {
+        Button(action: onSettings) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Gr.soft)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Controller settings")
+    }
+
+    private func actions(back: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            Button {
+                if panel == "rename" { startNaming() } else { send("select") }
+            } label: {
+                Text(["layout", "tuning"].contains(panel) ? "Save" : panel == "rename" ? "Type" : "Select")
+                    .font(Gr.display(28))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Gr.ink)
+                    .background(Gr.amber, in: RoundedRectangle(cornerRadius: 22))
+            }
+            Button { send("back") } label: {
+                Text(panel == "pause" ? "Resume" : "Back")
+                    .font(Gr.display(22))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Gr.tile, in: RoundedRectangle(cornerRadius: 22))
+            }
+            .frame(height: back)
         }
     }
 
