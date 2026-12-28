@@ -19,8 +19,8 @@ RUNTIME = OUTPUT / ("nvngx_dlss.dll" if WINDOWS else "libnvidia-ngx-dlss.so")
 LICENSE = OUTPUT / "NVIDIA-RTX-SDK-LICENSE.txt"
 # The engine release to build. Keep these here: CI rebuilds when this file changes.
 ENGINE = "https://github.com/sidlakkoju/godot-dlss.git"
-TAG = "4.8-dlss.6"
-COMMIT = "b513edcfce30a7b13bfd2658d1d1beaf97a7b046"
+TAG = "4.8-dlss.8"
+COMMIT = "e03ca24eb8a1cf568d37ec0de6373af4de9db0e9"
 
 
 def checkout(engine):
