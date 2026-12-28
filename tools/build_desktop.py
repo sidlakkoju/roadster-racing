@@ -198,7 +198,9 @@ def shutdown_shaders():
     shutil.rmtree(blank, ignore_errors=True)
     home = blank / "home"
     home.mkdir(parents=True)
-    (blank / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    # How the sky's reflections are stored is part of every scene shader's name.
+    sky = [line for line in (PROJECT / "project.godot").read_text(encoding="utf-8").splitlines() if line.startswith("reflections/sky_reflections/")]
+    (blank / "project.godot").write_text("\n".join(["config_version=5", "", "[rendering]", "", *sky, ""]), encoding="utf-8")
     windowed("blank", "--script", ROOT / "tools/desktop/blank_session.gd", project=blank, HOME=str(home), CFFIXED_USER_HOME=str(home))
     return set(session_shaders(home)) - used_shaders(home)
 
