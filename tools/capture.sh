@@ -5,7 +5,8 @@
 #   SIZE=2560x1440 OUT=$PWD/shots ONLY=start_chase tools/capture.sh /abs/path/shots.gd --rendering-method mobile
 #
 # Arguments after the script go to Godot; the environment reaches the script. OUT is
-# where the images go (default logs/capture/<script>). On Linux the game runs in a
+# where the images go (default logs/capture/<script>). The game plays no sound, since people
+# use these computers too. On Linux the game runs in a
 # virtual KWin session, so it works while the desktop is locked and never opens a
 # window on it. Elsewhere it opens a normal window.
 #
@@ -52,7 +53,7 @@ echo $? > "$WORK/code"
 EOF
 chmod +x "$work/run"
 export WORK=$work LOG=$log
-game=("$work/run" "$godot" --path "$root/game" --script "$script" --resolution "$size" "$@")
+game=("$work/run" "$godot" --path "$root/game" --script "$script" --resolution "$size" --audio-driver Dummy "$@")
 
 if [[ $(uname -s) == Linux ]]; then
   # KWin takes the command as one string. Fullscreen, or its title bar takes 36 rows.
