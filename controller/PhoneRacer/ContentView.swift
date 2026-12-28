@@ -32,6 +32,8 @@ struct ContentView: View {
     @State private var lookResets = 0
     @State private var moreOpen = false
     @State private var resetSpin = 0.0
+    @AppStorage("gripLeft") private var gripLeft = PadLayout.defaultGrip
+    @AppStorage("gripRight") private var gripRight = PadLayout.defaultGrip
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -201,38 +203,11 @@ struct ContentView: View {
 
     private var controller: some View {
         GeometryReader { geo in
-            let l = Layout(geo.size)
-            let center = l.center
-            let lookArea = CGRect(x: center.minX, y: center.minY + 116, width: center.width, height: center.height - 116)
-            ZStack(alignment: .topLeading) {
-                RadialGradient(colors: [Color(white: 0.114), Gr.ground], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: geo.size.width * 0.55)
-                PedalStrip(kind: .brake, visual: l.brakeVisual) { link.setBrake($0) }
-                    .frame(width: l.brakeFrame.width, height: l.brakeFrame.height)
-                PedalStrip(kind: .throttle, visual: l.throttleVisual) { link.setThrottle($0) }
-                    .frame(width: l.throttleFrame.width, height: l.throttleFrame.height)
-                    .offset(x: l.throttleFrame.minX)
-                centerColumn(stickInset: showStick ? stickFrame(in: center).width + 10 : 0)
-                    .frame(width: center.width, height: center.height, alignment: .top)
-                    .offset(x: center.minX, y: center.minY)
-                lookLock(l, area: lookArea)
-                    .allowsHitTesting(false)
-                lookBackButton
-                    .frame(width: l.lookBack.width, height: l.lookBack.height)
-                    .offset(x: l.lookBack.minX, y: l.lookBack.minY)
-                lookPad
-                    .frame(width: l.lookAround.width, height: l.lookAround.height)
-                    .offset(x: l.lookAround.minX, y: l.lookAround.minY)
-                    .allowsHitTesting(false)
-                if showJets {
-                    rocketControls(in: center)
-                }
-                if showStick {
-                    flightStick(in: stickFrame(in: center))
-                }
-                OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea,
-                             stickArea: showStick ? stickFrame(in: center) : .null, resets: lookResets) { setOrbit($0) }
+            if PadLayout.fits(geo.size) {
+                padController(PadLayout(size: geo.size, left: gripLeft, right: gripRight))
+            } else {
+                phoneController(geo.size)
             }
-            .foregroundStyle(.white)
         }
         .ignoresSafeArea()
         .onChange(of: flightControls == .absolute, initial: true) { _, absolute in
@@ -241,6 +216,128 @@ struct ContentView: View {
         .onChange(of: stickMode ? (showStick ? stickInput : .zero) : nil, initial: true) { _, input in
             link.setFlightStick(input)
         }
+    }
+
+    private func backdrop(_ width: CGFloat) -> some View {
+        RadialGradient(colors: [Color(white: 0.114), Gr.ground], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: width * 0.55)
+    }
+
+    @ViewBuilder private func phoneController(_ size: CGSize) -> some View {
+        let l = Layout(size)
+        let center = l.center
+        let lookArea = CGRect(x: center.minX, y: center.minY + 116, width: center.width, height: center.height - 116)
+        ZStack(alignment: .topLeading) {
+            backdrop(size.width)
+            PedalStrip(kind: .brake, visual: l.brakeVisual) { link.setBrake($0) }
+                .frame(width: l.brakeFrame.width, height: l.brakeFrame.height)
+            PedalStrip(kind: .throttle, visual: l.throttleVisual) { link.setThrottle($0) }
+                .frame(width: l.throttleFrame.width, height: l.throttleFrame.height)
+                .offset(x: l.throttleFrame.minX)
+            centerColumn(stickInset: showStick ? stickFrame(in: center).width + 10 : 0)
+                .frame(width: center.width, height: center.height, alignment: .top)
+                .offset(x: center.minX, y: center.minY)
+            lookLock(pad: l.lookAround, target: l.lockTarget, area: lookArea)
+                .allowsHitTesting(false)
+            lookBackButton
+                .frame(width: l.lookBack.width, height: l.lookBack.height)
+                .offset(x: l.lookBack.minX, y: l.lookBack.minY)
+            lookPad()
+                .frame(width: l.lookAround.width, height: l.lookAround.height)
+                .offset(x: l.lookAround.minX, y: l.lookAround.minY)
+                .allowsHitTesting(false)
+            if showJets {
+                rocketControls(in: center)
+            }
+            if showStick {
+                flightStick(in: stickFrame(in: center))
+            }
+            OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: lookArea,
+                         stickArea: showStick ? stickFrame(in: center) : .null, resets: lookResets) { setOrbit($0) }
+        }
+        .foregroundStyle(.white)
+    }
+
+    /// Everything used while driving sits in one cluster per thumb, at the sides of the iPad.
+    private func padController(_ l: PadLayout) -> some View {
+        let strip = PadLayout.side + PadLayout.column + PadLayout.gap / 2
+        return ZStack(alignment: .topLeading) {
+            backdrop(l.size.width)
+            PedalStrip(kind: .brake, visual: padInsets(l.brake, in: l, x: 0), onChange: { link.setBrake($0) }, onGrip: { y in
+                gripLeft = l.grip(at: y)
+                let next = PadLayout(size: l.size, left: gripLeft, right: gripRight)
+                return padInsets(next.brake, in: next, x: 0)
+            })
+                .frame(width: strip, height: l.size.height)
+            PedalStrip(kind: .throttle, visual: padInsets(l.throttle, in: l, x: l.size.width - strip), onChange: { link.setThrottle($0) }, onGrip: { y in
+                gripRight = l.grip(at: y)
+                let next = PadLayout(size: l.size, left: gripLeft, right: gripRight)
+                return padInsets(next.throttle, in: next, x: l.size.width - strip)
+            })
+                .frame(width: strip, height: l.size.height)
+                .offset(x: l.size.width - strip)
+            padCenter
+                .placed(l.center)
+            lookLock(pad: l.lookAround, target: l.lockTarget, area: l.center)
+                .allowsHitTesting(false)
+            lookBackButton.placed(l.lookBack)
+            lookPad(hintLines: 2).placed(l.lookAround)
+                .allowsHitTesting(false)
+            pauseTile.placed(l.pause)
+            rewindTile.placed(l.rewind)
+            viewButton.placed(l.view)
+                .opacity(game.paused ? 0.35 : 1)
+                .allowsHitTesting(!game.paused)
+            if showJets {
+                jets(stacked: true, width: l.jets.width, height: l.jets.height)
+                    .placed(l.jets)
+            }
+            if showStick {
+                flightStick(in: l.stick)
+            }
+            OrbitSurface(pad: l.lookAround, lockTarget: l.lockTarget, viewArea: l.center,
+                         stickArea: showStick ? l.stick : .null, resets: lookResets) { setOrbit($0) }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func padInsets(_ pedal: CGRect, in l: PadLayout, x: CGFloat) -> UIEdgeInsets {
+        let width = PadLayout.side + PadLayout.column + PadLayout.gap / 2
+        return UIEdgeInsets(top: pedal.minY, left: pedal.minX - x, bottom: l.size.height - pedal.maxY, right: x + width - pedal.maxX)
+    }
+
+    private var padCenter: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 24) {
+                TimelineView(.animation) { _ in
+                    TiltGauge(angle: link.currentSteer(), scale: 1.7)
+                }
+                .frame(maxWidth: 340)
+                statusRow
+                VStack(spacing: 12) {
+                    resetViewButton
+                    if diagnostics {
+                        diagnosticsGrid
+                            .transition(.opacity)
+                    }
+                }
+                .opacity(game.paused ? 0 : 1)
+                .allowsHitTesting(!game.paused)
+            }
+            moreTray
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .offset(y: moreOpen && !game.paused ? 0 : 60)
+                .opacity(moreOpen && !game.paused ? 1 : 0)
+                .allowsHitTesting(moreOpen && !game.paused)
+            pauseCard
+                .frame(height: 280)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .scaleEffect(game.paused ? 1 : 0.96)
+                .opacity(game.paused ? 1 : 0)
+                .allowsHitTesting(game.paused)
+        }
+        .animation(Gr.spring, value: diagnostics)
+        .animation(Gr.spring, value: game.paused)
+        .animation(Gr.spring, value: moreOpen)
     }
 
     private func flightStick(in frame: CGRect) -> some View {
@@ -277,10 +374,15 @@ struct ContentView: View {
     private func rocketControls(in center: CGRect) -> some View {
         let available = center.height - 226
         let stacked = available >= 112 && !diagnostics
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         let reserve = game.supportsStick && stickMode ? stickFrame(in: center).width + 10 : 0
         let width = stacked ? min(164, (center.width - 10) / 2) : min(320, center.width - reserve)
         let height = stacked ? min(186, available) : min(66, max(46, available - 72))
+        return jets(stacked: stacked, width: width, height: height)
+            .offset(x: center.minX, y: center.maxY - height)
+    }
+
+    private func jets(stacked: Bool, width: CGFloat, height: CGFloat) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         let span = stacked ? height : width
         let gap = min(30, span * 0.15)
         let split = span * (stacked ? 0.40 : 0.45)
@@ -295,7 +397,6 @@ struct ContentView: View {
                 .frame(width: stacked ? width : span - split, height: stacked ? span - split : height)
         }
         .frame(width: width, height: height)
-        .offset(x: center.minX, y: center.maxY - height)
         .onDisappear { releaseJets() }
     }
 
@@ -353,110 +454,70 @@ struct ContentView: View {
     }
 
     private var topRow: some View {
-        let rewindOn = rewind.held || game.rewinding
-        return HStack(spacing: 10) {
-            Button {
-                link.pressPause()
-                haptics.tap()
-            } label: {
-                VStack(spacing: 8) {
-                    Image(systemName: game.paused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .contentTransition(.symbolEffect(.replace))
-                    Text(game.paused ? "RESUME" : "PAUSE")
-                        .font(Gr.display(13))
-                }
-                .foregroundStyle(game.paused ? Color(red: 0.024, green: 0.149, blue: 0.082) : .white)
-                .frame(width: 96, height: 104)
-                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(game.paused ? Gr.green : Gr.tile))
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            }
-            .buttonStyle(GrPress())
+        HStack(spacing: 10) {
+            pauseTile.frame(width: 96, height: 104)
             TimelineView(.animation) { _ in
                 TiltGauge(angle: link.currentSteer())
             }
             .frame(maxWidth: .infinity)
-            VStack(spacing: 6) {
-                Image(systemName: "backward.fill")
-                    .font(.system(size: 24, weight: .bold))
-                Text(rewindOn ? "REWINDING" : "REWIND")
-                    .font(Gr.display(13))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(rewindOn ? "RELEASE TO PLAY" : "HOLD")
-                    .font(Gr.mono(9))
-                    .tracking(0.8)
-                    .opacity(0.7)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .foregroundStyle(rewindOn ? Gr.ink : .white)
-            .padding(.horizontal, 6)
-            .frame(width: 96, height: 104)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(rewindOn ? Color.white : Gr.tile))
-            .scaleEffect(rewindOn ? 0.96 : 1)
-            .animation(Gr.snap, value: rewindOn)
-            .overlay {
-                HoldPad { setRewinding($0) }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("REWIND")
+            rewindTile.frame(width: 96, height: 104)
         }
+    }
+
+    private var pauseTile: some View {
+        Button {
+            link.pressPause()
+            haptics.tap()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: game.paused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(game.paused ? "RESUME" : "PAUSE")
+                    .font(Gr.display(13))
+            }
+            .foregroundStyle(game.paused ? Color(red: 0.024, green: 0.149, blue: 0.082) : .white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(game.paused ? Gr.green : Gr.tile))
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(GrPress())
+    }
+
+    private var rewindTile: some View {
+        let rewindOn = rewind.held || game.rewinding
+        return VStack(spacing: 6) {
+            Image(systemName: "backward.fill")
+                .font(.system(size: 24, weight: .bold))
+            Text(rewindOn ? "REWINDING" : "REWIND")
+                .font(Gr.display(13))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(rewindOn ? "RELEASE TO PLAY" : "HOLD")
+                .font(Gr.mono(9))
+                .tracking(0.8)
+                .opacity(0.7)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(rewindOn ? Gr.ink : .white)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(rewindOn ? Color.white : Gr.tile))
+        .scaleEffect(rewindOn ? 0.96 : 1)
+        .animation(Gr.snap, value: rewindOn)
+        .overlay {
+            HoldPad { setRewinding($0) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("REWIND")
     }
 
     private func driveDeck(stickInset: CGFloat) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Button {
-                    link.pressNextView()
-                    haptics.tap()
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "camera")
-                            .font(.system(size: 19, weight: .semibold))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("VIEW")
-                                .font(Gr.display(14))
-                            Text(viewName)
-                                .font(Gr.mono(10))
-                                .tracking(1)
-                                .foregroundStyle(Gr.amber)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .contentTransition(.opacity)
-                                .animation(Gr.snap, value: viewName)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 62)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
-                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .buttonStyle(GrPress(scale: 0.95))
-                Button {
-                    link.pressCameraReset()
-                    haptics.tap()
-                    withAnimation(Gr.spring) { resetSpin -= 360 }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 17, weight: .bold))
-                            .rotationEffect(.degrees(resetSpin))
-                        Text("RESET VIEW")
-                            .font(Gr.display(14))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 62)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
-                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .buttonStyle(GrPress(scale: 0.95))
-                .frame(maxWidth: 160)
+                viewButton.frame(height: 62)
+                resetViewButton.frame(maxWidth: 160)
             }
             statusRow
             if diagnostics {
@@ -467,6 +528,60 @@ struct ContentView: View {
             Spacer(minLength: 0)
         }
         .animation(Gr.spring, value: diagnostics)
+    }
+
+    private var viewButton: some View {
+        Button {
+            link.pressNextView()
+            haptics.tap()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "camera")
+                    .font(.system(size: 19, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("VIEW")
+                        .font(Gr.display(14))
+                    Text(viewName)
+                        .font(Gr.mono(10))
+                        .tracking(1)
+                        .foregroundStyle(Gr.amber)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .contentTransition(.opacity)
+                        .animation(Gr.snap, value: viewName)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(GrPress(scale: 0.95))
+    }
+
+    private var resetViewButton: some View {
+        Button {
+            link.pressCameraReset()
+            haptics.tap()
+            withAnimation(Gr.spring) { resetSpin -= 360 }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 17, weight: .bold))
+                    .rotationEffect(.degrees(resetSpin))
+                Text("RESET VIEW")
+                    .font(Gr.display(14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 62)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Gr.tile))
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(GrPress(scale: 0.95))
     }
 
     private var viewName: String {
@@ -771,7 +886,7 @@ struct ContentView: View {
 
     private static let lookBlue = Color(red: 0.184, green: 0.42, blue: 1)
 
-    private var lookPad: some View {
+    private func lookPad(hintLines: Int = 1) -> some View {
         let on = look.holding || look.locked
         let title: String
         let hint: String
@@ -817,8 +932,8 @@ struct ContentView: View {
                         .font(Gr.mono(9))
                         .tracking(0.6)
                         .opacity(0.75)
+                        .lineLimit(hintLines)
                 }
-                .lineLimit(1)
                 .minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 14)
@@ -826,7 +941,7 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.15), value: on)
     }
 
-    private func lookLock(_ l: Layout, area: CGRect) -> some View {
+    private func lookLock(pad: CGRect, target: CGRect, area: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if look.locked {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -844,7 +959,7 @@ struct ContentView: View {
                     .offset(x: area.minX, y: area.maxY - 8)
             }
             if look.holding && !look.locked {
-                lockTrack(pad: l.lookAround, target: l.lockTarget)
+                lockTrack(pad: pad, target: target)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -956,8 +1071,15 @@ struct ContentView: View {
     }
 }
 
+private extension View {
+    func placed(_ rect: CGRect) -> some View {
+        frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
+    }
+}
+
 struct TiltGauge: View {
     let angle: Double
+    var scale: CGFloat = 1
 
     var body: some View {
         let degrees = angle * 180 / .pi
@@ -986,9 +1108,9 @@ struct TiltGauge: View {
                         .position(x: c.x + cos(a.radians) * r, y: c.y + sin(a.radians) * r)
                 }
             }
-            .frame(height: 42)
+            .frame(height: 42 * scale)
             Text(String(format: "%@%.1f°", degrees >= 0 ? "+" : "−", abs(degrees)))
-                .font(Gr.display(36))
+                .font(Gr.display(36 * scale))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)

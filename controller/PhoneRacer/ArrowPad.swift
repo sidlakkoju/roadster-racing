@@ -6,12 +6,17 @@ import UIKit
 struct ArrowPad: View {
     /// `held` is true for the repeats of an arrow that stays pressed.
     let onArrow: (_ direction: String, _ held: Bool) -> Void
+    /// Set on iPads: where the arrows go inside the view. The rest of the view still takes the
+    /// thumb, and a touch above or below them calls `onGrip` to bring them there.
+    var arrows: CGRect?
+    var onGrip: ((CGFloat) -> Void)?
     @State private var pressed: ArrowTracker.Arrow?
     @State private var repeating: Task<Void, Never>?
 
     var body: some View {
         GeometryReader { geo in
-            let unit = min(112, min(geo.size.width, geo.size.height) / 3.1)
+            let area = arrows ?? CGRect(origin: .zero, size: geo.size)
+            let unit = min(112, min(area.width, area.height) / 3.1)
             ZStack {
                 RoundedRectangle(cornerRadius: unit * 0.34)
                     .fill(Gr.well)
@@ -23,8 +28,8 @@ struct ArrowPad: View {
                 }
                 Circle().fill(Gr.leader).frame(width: unit * 0.16)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .overlay { ArrowTouch { change(to: $0) } }
+            .position(x: area.midX, y: area.midY)
+            .overlay { ArrowTouch(area: area, onGrip: onGrip) { change(to: $0) } }
         }
         .onDisappear { stop() }
         .accessibilityElement(children: .contain)
@@ -69,16 +74,24 @@ struct ArrowPad: View {
 }
 
 private struct ArrowTouch: UIViewRepresentable {
+    let area: CGRect
+    let onGrip: ((CGFloat) -> Void)?
     /// The arrow under the thumb when it changes, nil once it lifts.
     let onChange: (ArrowTracker.Arrow?) -> Void
 
     func makeUIView(context: Context) -> ArrowTouchView { ArrowTouchView(onChange: onChange) }
 
-    func updateUIView(_ view: ArrowTouchView, context: Context) { view.onChange = onChange }
+    func updateUIView(_ view: ArrowTouchView, context: Context) {
+        view.onChange = onChange
+        view.area = area
+        view.onGrip = onGrip
+    }
 }
 
 private final class ArrowTouchView: UIView {
     var onChange: (ArrowTracker.Arrow?) -> Void
+    var area: CGRect = .zero
+    var onGrip: ((CGFloat) -> Void)?
     private var tracker = ArrowTracker()
     private var thumb: UITouch?
 
@@ -94,7 +107,13 @@ private final class ArrowTouchView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard thumb == nil, let touch = touches.first else { return }
         thumb = touch
-        if let arrow = tracker.down(at: point(touch), center: SIMD2(bounds.midX, bounds.midY)) { onChange(arrow) }
+        let p = point(touch)
+        var center = SIMD2<Double>(area.midX, area.midY)
+        if let onGrip, abs(p.y - center.y) > area.height / 2 + 20 {
+            onGrip(p.y)
+            center = p // The arrows are under the thumb now, which picks one by swiping.
+        }
+        if let arrow = tracker.down(at: p, center: center) { onChange(arrow) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

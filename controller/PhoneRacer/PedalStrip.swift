@@ -23,12 +23,17 @@ struct PedalStrip: UIViewRepresentable {
     let kind: Kind
     var visual: UIEdgeInsets = .zero
     let onChange: (Float) -> Void
+    /// Set on iPads. A thumb that lands above or below the pedal calls it with its height, and
+    /// it answers with the pedal's new insets. The travel is then the drawn pedal, not the
+    /// whole strip, which is far taller than a thumb can cover.
+    var onGrip: ((CGFloat) -> UIEdgeInsets)?
 
     func makeUIView(context: Context) -> PedalStripView {
         PedalStripView(kind: kind, onChange: onChange)
     }
 
     func updateUIView(_ uiView: PedalStripView, context: Context) {
+        uiView.onGrip = onGrip
         if uiView.visual != visual {
             uiView.visual = visual
             uiView.setNeedsLayout()
@@ -44,9 +49,16 @@ final class PedalStripView: UIView {
     private let number = UILabel()
     private let label = UILabel()
     private var active = Set<UITouch>()
+    private var gripping: UITouch?
+    private var gripShift: CGFloat = 0
     private var value: Float = 0
     private let updates = DriveUpdates()
     var visual: UIEdgeInsets = .zero
+    var onGrip: ((CGFloat) -> UIEdgeInsets)?
+    /// How far past the pedal a thumb still counts as on it.
+    private static let slop: CGFloat = 30
+    /// The edge of the screen, where the hand that holds an iPad can rest.
+    private static let palm: CGFloat = 24
 
     init(kind: PedalStrip.Kind, onChange: @escaping (Float) -> Void) {
         self.kind = kind
@@ -87,9 +99,10 @@ final class PedalStripView: UIView {
     static let restZone: CGFloat = 0.1
 
     private var travel: CGRect {
-        let bottom = bounds.maxY - bounds.height * Self.restZone
-        let top = bounds.maxY - bounds.height * Self.fullTravel
-        return CGRect(x: bounds.minX, y: top, width: bounds.width, height: bottom - top)
+        let area = onGrip == nil ? bounds : trackFrame
+        let bottom = area.maxY - area.height * Self.restZone
+        let top = area.maxY - area.height * Self.fullTravel
+        return CGRect(x: area.minX, y: top, width: area.width, height: bottom - top)
     }
 
     private var trackFrame: CGRect {
@@ -132,8 +145,23 @@ final class PedalStripView: UIView {
         }
     }
 
+    /// Moves the pedal to a thumb that lands outside it. False for a touch to ignore.
+    private func reach(_ touch: UITouch) -> Bool {
+        guard let onGrip else { return true }
+        let p = touch.location(in: self)
+        let pedal = trackFrame
+        if p.y > pedal.minY - Self.slop && p.y < pedal.maxY + Self.slop { return true }
+        let edge = kind == .brake ? p.x : bounds.width - p.x
+        guard active.isEmpty, edge > Self.palm else { return false }
+        visual = onGrip(p.y)
+        gripping = touch
+        gripShift = trackFrame.midY - p.y
+        setNeedsLayout()
+        return true
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        active.formUnion(touches)
+        for touch in touches where reach(touch) { active.insert(touch) }
         update(touches, event)
     }
 
@@ -142,13 +170,18 @@ final class PedalStripView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        active.subtract(touches)
+        lift(touches)
         update(touches, event)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        active.subtract(touches)
+        lift(touches)
         update(touches, event)
+    }
+
+    private func lift(_ touches: Set<UITouch>) {
+        active.subtract(touches)
+        if let gripping, touches.contains(gripping) { self.gripping = nil }
     }
 
     override func didMoveToWindow() {
@@ -160,7 +193,7 @@ final class PedalStripView: UIView {
         let range = travel
         var next: CGFloat = 0
         for touch in active {
-            let y = TouchTime.newest(touch, event).location(in: self).y
+            let y = TouchTime.newest(touch, event).location(in: self).y + (touch === gripping ? gripShift : 0)
             next = max(next, (range.maxY - y) / range.height)
         }
         value = Float(min(max(next, 0), 1))
