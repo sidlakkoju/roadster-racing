@@ -85,6 +85,8 @@ func _saved_while_building(mode: String) -> void:
 	var one := draft.save_drawing(_eight(), 2400.0, "One")
 	var two := draft.save_drawing(_eight(), 2400.0, "Two")
 	_check(UserTracks.catalog_id(one) == planned and one["id"] != two["id"], mode + ": saving a drawing twice makes two tracks")
+	UserTracks.remove(planned)
+	_check(UserTracks.find(planned).is_empty(), mode + ": a deleted track is gone, draft and all")
 	_clean_up()
 
 

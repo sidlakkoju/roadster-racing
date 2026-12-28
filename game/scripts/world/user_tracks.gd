@@ -188,6 +188,7 @@ func save_drawing(stroke: PackedVector2Array, length: float, track_name: String)
 		return {"error": "Couldn't save the track."}
 	if same:
 		_draft_id = ""
+		_draft = {}
 	return rec
 
 
