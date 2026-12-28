@@ -1,13 +1,15 @@
-class_name RainAhead
+class_name SkyAhead
 extends Node3D
-## Builds the shaders that only rain needs while the desktop menu is idle.
+## Builds the shaders that only another sky needs while the desktop menu is idle.
 ##
 ## The first switch to Rain used to hold one frame for over a second: the wet road, the
 ## drops on the glass, the wiper, the spray and the beads on the paint each need new
-## pipelines, and drawing waits for them. Godot builds the pipelines of a mesh that is
-## in the scene but hidden on its worker threads. So this adds a hidden mesh for every
-## rain shader, one at a time, with the vertex layout the real one has. Nothing here is
-## ever drawn, and the car and track aren't changed.
+## pipelines, and drawing waits for them. Night has its own water, and a game launched
+## in the rain or at night has yet to build the dry road or the daytime water. Godot
+## builds the pipelines of a mesh that is in the scene but hidden on its worker threads.
+## So this adds a hidden mesh for each of those shaders, one step at a time, with the
+## vertex layout the real one has. Nothing here is ever drawn, and the car and track
+## aren't changed.
 ##
 ## The web version warms its shaders by drawing them (ShaderWarmup), and the iPhone
 ## game prepares its rain shaders behind the launch screen (boot_ios.gd).
@@ -40,14 +42,13 @@ static func enabled() -> bool:
 
 func _init(scene: DriveScene) -> void:
 	drive = scene
-	name = "RainAhead"
+	name = "SkyAhead"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _process(delta: float) -> void:
 	var car := drive.car
-	if not (drive.menu.active or drive.time.paused) or car == null or car.definition == null \
-			or drive.lighting().preset == null or drive.lighting().preset.key == "rain":
+	if not (drive.menu.active or drive.time.paused) or car == null or car.definition == null or drive.lighting().preset == null:
 		_still = 0.0
 		return
 	# A car or quality change brings other shaders.
@@ -67,11 +68,21 @@ func _process(delta: float) -> void:
 
 ## Lists the work for the current car and quality.
 func plan() -> void:
-	for old in get_children():
+	clear()
+	_steps.assign([_pavement.bind(0), _pavement.bind(1), _pavement.bind(2), _quad.bind("drizzle"), _quad.bind("spray"), _windscreen,
+			_driver_meshes, _driver, _beads, _water])
+
+
+## Lets go of the meshes at once, so none outlives the car or track it came from.
+func clear() -> void:
+	for old: MeshInstance3D in get_children():
+		old.mesh = null
 		old.queue_free()
 	_added.clear()
-	_steps.assign([_pavement.bind(0), _pavement.bind(1), _pavement.bind(2), _quad.bind("drizzle"), _quad.bind("spray"), _windscreen,
-			_driver_meshes, _driver, _beads])
+
+
+func _exit_tree() -> void:
+	clear()
 
 
 func step() -> void:
@@ -81,16 +92,32 @@ func step() -> void:
 		(_steps.pop_front() as Callable).call()
 
 
+## The wet road, or the dry one if it's raining.
 func _pavement(i: int) -> void:
 	var s := drive.track.surfaces
-	var dry: ShaderMaterial = [s.road_material, s.road_far_material, s.curb_material][i]
-	var wet := dry.duplicate() as ShaderMaterial
-	wet.shader = TrackSurfaces.pavement_shader(i, true, Graphics.far_shadow_define(not Graphics.flood), s._metal_rays)
+	var now: ShaderMaterial = [s.road_material, s.road_far_material, s.curb_material][i]
+	var other := now.duplicate() as ShaderMaterial
+	other.shader = TrackSurfaces.pavement_shader(i, not s._after_rain, Graphics.far_shadow_define(not Graphics.flood), s._metal_rays)
 	for mi: MeshInstance3D in drive.track.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh != null:
 			for k in mi.mesh.get_surface_count():
-				if mi.get_active_material(k) == dry:
-					_add(mi.mesh, k, wet)
+				if mi.get_active_material(k) == now:
+					_add(mi.mesh, k, other)
+
+
+## Night's water, or the daytime's if it is night.
+func _water() -> void:
+	var frontier := drive.track.frontier
+	if frontier == null:
+		return
+	var now := frontier.water_material
+	var other := now.duplicate() as ShaderMaterial
+	other.shader = frontier.water_shader(not frontier._night)
+	for mi: MeshInstance3D in frontier.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null:
+			for k in mi.mesh.get_surface_count():
+				if mi.get_active_material(k) == now:
+					_add(mi.mesh, k, other)
 
 
 ## The falling rain (`drizzle`) and the tyre `spray` are both drawn on quads.

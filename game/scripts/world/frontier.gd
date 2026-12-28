@@ -107,7 +107,13 @@ func _shade() -> void:
 			land_material.set_shader_parameter("litter_ar", TrackSurfaces.texture("dirt_ar"))
 			land_material.set_shader_parameter("litter_nh", TrackSurfaces.texture("dirt_nh"))
 	land_material.shader = Graphics.shader("res://scripts/world/frontier_land.gdshader", false, detail)
-	water_material.shader = Graphics.shader("res://scripts/world/frontier_water.gdshader", false, detail + (" CLEAR_AIR" if _night else ""))
+	water_material.shader = water_shader(_night)
+
+
+## The night scene's fog is black, so its water draws without fog.
+func water_shader(night: bool) -> Shader:
+	var detail := "FRONTIER_HD" if Graphics.realistic() else ""
+	return Graphics.shader("res://scripts/world/frontier_water.gdshader", false, detail + (" CLEAR_AIR" if night else ""))
 
 
 func _tiles(title: String, count: int, part: Callable, material: Material, pacer: BuildPacer) -> void:
