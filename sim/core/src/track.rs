@@ -488,6 +488,64 @@ pub struct Track {
     pub crossings: Vec<Crossing>,
     /// Driving surface of the over roads at the crossings, which the terrain cannot carry.
     pub deck: Vec<[DVec3; 3]>,
+    deck_grid: DeckGrid,
+}
+
+/// Which of `Track::deck`'s triangles lie over each square of the ground. Building a track casts
+/// millions of rays at the deck and a race casts one per wheel per step, so `deck_ray` cannot
+/// afford to try every triangle.
+#[derive(Clone, Debug, Default)]
+struct DeckGrid {
+    x0: f64,
+    z0: f64,
+    nx: usize,
+    nz: usize,
+    /// Where each cell's triangles start in `tris`, and one more entry for the end of the last.
+    start: Vec<u32>,
+    tris: Vec<u32>,
+}
+
+impl DeckGrid {
+    const CELL: f64 = 4.0;
+    /// Every triangle's box is widened by this, far more than `ray_triangle`'s tolerance.
+    const PAD: f64 = 0.01;
+
+    fn new(deck: &[[DVec3; 3]]) -> DeckGrid {
+        if deck.is_empty() {
+            return DeckGrid::default();
+        }
+        let bounds = |points: &mut dyn Iterator<Item = DVec3>| {
+            let (lo, hi) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+            (lo - DVec3::splat(DeckGrid::PAD), hi + DVec3::splat(DeckGrid::PAD))
+        };
+        let (lo, hi) = bounds(&mut deck.iter().flatten().copied());
+        let count = |size: f64| (size / DeckGrid::CELL) as usize + 1;
+        let mut grid = DeckGrid { x0: lo.x, z0: lo.z, nx: count(hi.x - lo.x), nz: count(hi.z - lo.z), ..Default::default() };
+        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); grid.nx * grid.nz];
+        for (k, tri) in deck.iter().enumerate() {
+            let (a, b) = bounds(&mut tri.iter().copied());
+            grid.visit(a, b, |c| cells[c].push(k as u32));
+        }
+        grid.start.push(0);
+        for cell in cells {
+            grid.tris.extend(cell);
+            grid.start.push(grid.tris.len() as u32);
+        }
+        grid
+    }
+
+    /// Calls `f` with every cell that the ground box between two corners touches.
+    fn visit(&self, a: DVec3, b: DVec3, mut f: impl FnMut(usize)) {
+        let span = |lo: f64, hi: f64, origin: f64, count: usize| {
+            let at = |v: f64| ((v - origin) / DeckGrid::CELL).floor() as i64;
+            at(lo).max(0)..=at(hi).min(count as i64 - 1)
+        };
+        for j in span(a.z.min(b.z), a.z.max(b.z), self.z0, self.nz) {
+            for i in span(a.x.min(b.x), a.x.max(b.x), self.x0, self.nx) {
+                f(j as usize * self.nx + i as usize);
+            }
+        }
+    }
 }
 
 /// Extra rolling resistance coefficient of a surface, on top of the tyre's own.
@@ -685,6 +743,7 @@ impl Track {
             runoff_out,
             crossings: Vec::new(),
             deck: Vec::new(),
+            deck_grid: DeckGrid::default(),
         }
         .with_crossings()
         .with_fitted_venue()
@@ -814,6 +873,7 @@ impl Track {
                 tris.push([r0[j], r0[j + 1], r1[j + 1]]);
             }
         }
+        self.deck_grid = DeckGrid::new(&tris);
         self.deck = tris;
     }
 
@@ -948,15 +1008,19 @@ impl Track {
     }
 
     pub fn deck_ray(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<(DVec3, DVec3)> {
-        let mut best: Option<(f64, DVec3)> = None;
-        for tri in &self.deck {
-            if let Some((t, nrm)) = crate::elevation::ray_triangle(origin, dir, tri) {
-                if t <= max_dist && best.map_or(true, |b| t < b.0) {
-                    best = Some((t, nrm));
+        let mut best: Option<(f64, u32, DVec3)> = None;
+        self.deck_grid.visit(origin, origin + dir * max_dist, |c| {
+            let cell = self.deck_grid.start[c] as usize..self.deck_grid.start[c + 1] as usize;
+            for &k in &self.deck_grid.tris[cell] {
+                if let Some((t, nrm)) = crate::elevation::ray_triangle(origin, dir, &self.deck[k as usize]) {
+                    // The first triangle wins a tie on the edge between two.
+                    if t <= max_dist && best.map_or(true, |b| (t, k) < (b.0, b.1)) {
+                        best = Some((t, k, nrm));
+                    }
                 }
             }
-        }
-        best.map(|(t, nrm)| (origin + dir * t, nrm))
+        });
+        best.map(|(t, _, nrm)| (origin + dir * t, nrm))
     }
 
     fn visual_terrain_heights(&self, stride: usize) -> Option<Vec<f32>> {
