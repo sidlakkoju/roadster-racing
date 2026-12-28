@@ -150,18 +150,21 @@ func _apply_pavement(far: String) -> void:
 
 ## The iOS splash prepares the ordinary variants even without a ray device.
 static func pavement_shaders(wet: bool, far: String, metal_rays := false) -> Array[Shader]:
-	var portable := ("AFTER_RAIN " + far).strip_edges() if wet else far
-	var flags := portable
+	return [pavement_shader(0, wet, far, metal_rays), pavement_shader(1, wet, far, metal_rays), pavement_shader(2, wet, far, metal_rays)]
+
+
+## One of them: 0 the road by the pits, 1 the rest of the road, 2 the kerbs.
+static func pavement_shader(part: int, wet: bool, far: String, metal_rays := false) -> Shader:
+	var flags := ("AFTER_RAIN " + far).strip_edges() if wet else far
 	if Graphics.realistic():
 		# The desktop water pass binds the reflected car and recent tire
 		# contacts. Keep the portable shader within WebGL's sampler limit.
 		flags = "PAVEMENT_DETAIL WET_ROAD" if wet else "PAVEMENT_DETAIL"
-	var road := ("METAL_RAYS " + flags).strip_edges() if metal_rays else flags
-	return [
-		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, road),
-		Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + road).strip_edges()),
-		Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags),
-	]
+	if part == 2:
+		return Graphics.ground_shader("res://scripts/world/curb.gdshader", not Graphics.flood, flags)
+	if metal_rays:
+		flags = ("METAL_RAYS " + flags).strip_edges()
+	return Graphics.ground_shader("res://scripts/world/road.gdshader", not Graphics.flood, ("NO_PIT " + flags).strip_edges() if part == 1 else flags)
 
 
 static func texture(key: String) -> Texture2D:
