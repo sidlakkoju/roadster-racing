@@ -34,7 +34,8 @@ var _added := {}
 
 
 static func enabled() -> bool:
-	return not Graphics.web() and not OS.has_feature("ios") and RenderingServer.get_rendering_device() != null
+	return not Graphics.web() and not OS.has_feature("ios") and DisplayServer.get_name() != "headless" \
+			and RenderingServer.get_current_rendering_method() in ["forward_plus", "mobile"]
 
 
 func _init(scene: DriveScene) -> void:
