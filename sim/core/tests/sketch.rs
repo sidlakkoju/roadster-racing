@@ -88,6 +88,53 @@ fn crossings_are_grade_separated_within_the_elevation_rules() {
     }
 }
 
+/// `deck_ray` only tries the triangles near the ray. It must still find exactly what trying
+/// them all does: from any height and angle, at the decks' edges and on the seams between
+/// triangles, where two are equally near.
+#[test]
+fn deck_rays_match_a_search_of_the_whole_deck() {
+    let params = SketchParams::default();
+    for (name, stroke, _) in strokes() {
+        let clean = clean_sketch(&stroke, &params).unwrap();
+        let t = Track::with_elevation(&clean.control_points, DEFAULT_ORIGIN_OFFSET, &ElevationParams { candidates: 12, ..Default::default() });
+        let whole = |o: glam::DVec3, dir: glam::DVec3, reach: f64| {
+            let mut best: Option<(f64, glam::DVec3)> = None;
+            for tri in &t.deck {
+                if let Some((d, normal)) = racer_core::elevation::ray_triangle(o, dir, tri) {
+                    if d <= reach && best.map_or(true, |b| d < b.0) {
+                        best = Some((d, normal));
+                    }
+                }
+            }
+            best.map(|(d, normal)| (o + dir * d, normal))
+        };
+        let mut seed = 1u64;
+        let mut random = |lo: f64, hi: f64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            lo + (hi - lo) * (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut rays, mut hits) = (0, 0);
+        for tri in &t.deck {
+            let middle = (tri[0] + tri[1] + tri[2]) / 3.0;
+            let mut targets = vec![tri[0], tri[1], tri[2], (tri[0] + tri[1]) / 2.0, (tri[1] + tri[2]) / 2.0, (tri[0] + tri[2]) / 2.0, middle];
+            targets.extend((0..4).map(|_| middle + glam::DVec3::new(random(-12.0, 12.0), 0.0, random(-12.0, 12.0))));
+            for p in targets {
+                let lean = glam::DVec3::new(random(-1.0, 1.0), -1.0, random(-1.0, 1.0)).normalize();
+                for (dir, reach) in [(glam::DVec3::NEG_Y, 40.0), (glam::DVec3::NEG_Y, 0.9), (lean, 1.5), (lean, 60.0)] {
+                    let o = p - dir * random(0.0, 3.0);
+                    let want = whole(o, dir, reach);
+                    assert_eq!(t.deck_ray(o, dir, reach), want, "{name}: {o} {dir} {reach}");
+                    rays += 1;
+                    hits += want.is_some() as usize;
+                }
+            }
+        }
+        println!("{name}: {} triangles, {hits} of {rays} rays hit", t.deck.len());
+        assert!(t.deck.is_empty() || (hits > rays / 4 && hits < rays));
+        assert_eq!(t.deck_ray(glam::DVec3::new(1e5, 9.0, -1e5), glam::DVec3::NEG_Y, 40.0), None, "{name}: far away");
+    }
+}
+
 /// An upper road that climbs across a skew crossing hangs much lower at one corner than in
 /// the middle. A tunnel's roof has to pass under that corner with a car below it.
 #[test]
