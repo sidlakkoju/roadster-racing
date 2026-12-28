@@ -11,6 +11,10 @@ const END_MARGIN := 0.25
 const ROLLED := 0.035
 const LIGHT_ENERGY := 2.2
 const LIGHT_COLOR := Color(0.93, 0.96, 1.0)
+## The first reflection probe a view draws makes Godot allocate its reflection atlas and
+## set up a variant of every shader, about 40 ms. So a new scene first draws the probe tiny
+## and empty in front of the camera for this many frames, instead of paying mid-race.
+const PRIME_FRAMES := 8
 const REST := {2: 1.0, 9: 1.0, 14: 1.0, 17: 1.0, 7: 0.45, 12: 0.3, 19: 0.5}
 
 var drive: DriveScene
@@ -31,6 +35,7 @@ var _shapes: Array[CollisionShape3D] = []
 var _drawn := PackedFloat32Array()
 var _probe: ReflectionProbe
 var _probe_bay := -1
+var _prime := PRIME_FRAMES
 
 
 func setup(xf: Transform3D, garage_count: int) -> void:
@@ -184,11 +189,6 @@ func _place_probe() -> void:
 			_probe = null
 			_probe_bay = -1
 		return
-	var p := _inverse * drive.car.global_position
-	var i := clampi(floori(p.x / pitch), 0, count - 1)
-	if open[i] < 0.95 or i == _probe_bay:
-		return
-	var g := FurnitureCatalog.GARAGE
 	if _probe == null:
 		_probe = ReflectionProbe.new()
 		_probe.update_mode = ReflectionProbe.UPDATE_ONCE
@@ -196,9 +196,22 @@ func _place_probe() -> void:
 		_probe.enable_shadows = false
 		_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		_probe.blend_distance = 0.3
-		_probe.cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER
-		_probe.size = Vector3(float(g["inner_half_width"]) * 2.0, 3.8, float(g["depth"]) + 0.3)
 		add_child(_probe)
+	if _prime > 0:
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			_prime -= 1
+			_probe.cull_mask = 0
+			_probe.size = Vector3.ONE * 0.1
+			_probe.global_position = camera.global_position - camera.global_basis.z
+		return
+	var p := _inverse * drive.car.global_position
+	var i := clampi(floori(p.x / pitch), 0, count - 1)
+	if open[i] < 0.95 or i == _probe_bay:
+		return
+	var g := FurnitureCatalog.GARAGE
+	_probe.cull_mask = Graphics.ALL_LAYERS & ~Graphics.CAR_LAYER & ~Graphics.WATCHED_LAYER
+	_probe.size = Vector3(float(g["inner_half_width"]) * 2.0, 3.8, float(g["depth"]) + 0.3)
 	_probe_bay = i
 	_probe.transform = building * Transform3D(Basis(), Vector3((i + 0.5) * pitch, 1.95, -(float(g["front"]) + float(g["depth"])) * 0.5 - 0.1))
 

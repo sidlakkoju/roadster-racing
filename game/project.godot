@@ -60,6 +60,7 @@ environment/ssil/quality=1
 anti_aliasing/quality/msaa_3d=0
 anti_aliasing/quality/msaa_3d.ios_metal=1
 textures/default_filters/anisotropic_filtering_level=4
+reflections/reflection_atlas/reflection_count=8
 reflections/sky_reflections/ggx_samples=64
 textures/vram_compression/import_etc2_astc=true
 
