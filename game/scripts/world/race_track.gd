@@ -85,6 +85,10 @@ var prepared := false
 ## The first web menu can draw before the physics server builds the terrain
 ## mesh. DriveScene then finishes it during warm-up, before any car drives.
 var defer_terrain_collision := false
+## Building for a drawing that isn't saved yet (see DriveScene.build_ahead).
+var ahead := false
+## Set when nothing wants this track any more, so a build on a worker stops early.
+var abandoned := false
 ## Set once finish() has run. Paced builds run it before the node enters the tree
 ## (see DriveScene._paced_build), so _ready skips it.
 var finished := false
@@ -143,6 +147,8 @@ func prepare(pacer: BuildPacer = null) -> void:
 		count = native.elevate_finish()
 	elif count == 0:
 		count = native.build_elevated(cps, origin_offset, ELEVATION_SEED) if elevated else native.build(cps, origin_offset)
+	if abandoned:
+		return
 	if not native.set_paved(Playground.paved()):
 		push_error("the playground's tarmac could not be set")
 	if elevated:
@@ -174,9 +180,10 @@ func prepare(pacer: BuildPacer = null) -> void:
 	if elevated:
 		await _build_terrain(pacer)
 	_start_models()
-	await surfaces.build(pacer)
+	if not abandoned:
+		await surfaces.build(pacer)
 	_start_models()
-	if with_frontier and elevated:
+	if with_frontier and elevated and not abandoned:
 		_stage(0.75, "Raising mountains and filling the sea")
 		if pacer != null:
 			await pacer.frame()

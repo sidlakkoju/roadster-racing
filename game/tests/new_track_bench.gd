@@ -3,6 +3,7 @@ extends SceneTree
 ## clicking Next on the fully built track. Use a fresh user data directory to include
 ## the line cache write, e.g. on Linux:
 ##   PHONE_RACER_PORT=0 tools/isolated.sh godot --path game --script res://tests/new_track_bench.gd
+## DWELL is the time in seconds between finishing the drawing and pressing Save (0).
 
 
 func _initialize() -> void:
@@ -42,6 +43,14 @@ func _run() -> void:
 		# Never measure a cache hit or delete someone else's saved line.
 		var path := "%s/%s.tres" % [RacingLine.USER_CACHE_DIR, str(sketch.result.layout_hash)]
 		OS.set_environment("LINE_FILE", UserTracks.dir() + "/uncached.tres" if FileAccess.file_exists(path) else "")
+		var rest_until := Time.get_ticks_msec() + int(OS.get_environment("DWELL").to_float() * 1000.0)
+		var slowest := 0.0
+		while Time.get_ticks_msec() < rest_until:
+			var frame := Time.get_ticks_usec()
+			await process_frame
+			slowest = maxf(slowest, (Time.get_ticks_usec() - frame) / 1000.0)
+		if slowest > 0.0:
+			print("BENCH %s slowest frame before Save %.1f ms" % [case, slowest])
 		var start := Time.get_ticks_msec()
 		if not _click(sketch, "save") or not UserTracks.is_user_id(drive.menu.track_id()) or drive.menu.screen != "track":
 			push_error("Could not save " + case)

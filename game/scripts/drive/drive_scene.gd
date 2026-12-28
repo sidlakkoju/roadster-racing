@@ -56,6 +56,8 @@ var _queued := {}
 ## The menu went back to this scene's own track while a worker was building another.
 var _unwanted := false
 var _finishing := false
+## The track being built is for a drawing that isn't saved yet (see build_ahead).
+var _ahead := false
 var watched: Competitor
 var rig: GraphicsRig
 var _desktop: Node
@@ -463,12 +465,21 @@ func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
 	menu._flush_save()
 	_unwanted = false
 	if _next != null:
-		if _next_args["id"] == id:
+		if _next_args["id"] == id and not _next_track.abandoned:
 			_next_args["screen"] = screen
 			_next_args["mode"] = mode
 			_queued = {}
+			if _ahead:
+				_ahead = false
+				_next_track.ahead = false
+				# The name can be typed after the build began.
+				if _next_track.structures != null and _next_track.structures.signs != null:
+					_next_track.structures.signs.set_title(TrackCatalog.display_name(id))
 			return
 		if _pacer == null:
+			if _ahead:
+				_ahead = false
+				_next_track.abandoned = true
 			_queued = {"id": id, "screen": screen, "mode": mode}
 			return
 		# A build on the main thread can stop where it is, so the new one starts now.
@@ -476,9 +487,42 @@ func rebuild_for_track(id: String, screen := "track", mode := "") -> void:
 	_begin_build(id, screen, mode)
 
 
+## Starts building the track of a drawing before it is saved, out of sight, so little is left
+## to wait for on Save. Saving asks for the same id (rebuild_for_track), which takes the
+## build over wherever it has got to. drop_ahead() ends it. Does nothing while a track the
+## player chose is building.
+func build_ahead(id: String) -> void:
+	if track_building() or ahead_id() == id:
+		return
+	drop_ahead()
+	if _next != null:
+		# A worker is still ending the last one.
+		_unwanted = false
+		_queued = {"id": id, "screen": "track", "mode": "", "ahead": true}
+		return
+	_begin_build(id, "track", "", true)
+
+
+## The unsaved drawing whose track is being built or is ready ("" when none).
+func ahead_id() -> String:
+	if _queued.get("ahead", false):
+		return _queued["id"]
+	return _next_args["id"] if _ahead else ""
+
+
+func drop_ahead() -> void:
+	if ahead_id() == "":
+		return
+	_ahead = false
+	if _next_track != null:
+		_next_track.abandoned = true
+	cancel_build()
+
+
 ## Drops the build in progress. One on a worker can't stop, so it goes when it finishes.
 func cancel_build() -> void:
 	_queued = {}
+	_ahead = false
 	if _pacer != null:
 		_cancel_paced()
 	else:
@@ -487,11 +531,13 @@ func cancel_build() -> void:
 
 ## True while a track is being built for the scene that replaces this one.
 func track_building() -> bool:
-	return _next != null and not _unwanted
+	return _next != null and not _unwanted and ahead_id() == ""
 
 
 ## Which track is being built ("" when none).
 func building_track_id() -> String:
+	if ahead_id() != "":
+		return ""
 	if not _queued.is_empty():
 		return _queued["id"]
 	return _next_args.get("id", "") if _next != null else ""
@@ -551,11 +597,13 @@ static func paced_builds() -> bool:
 	return OS.has_feature("nothreads") or OS.has_feature("ios_metal") or OS.get_environment("PHONE_RACER_PACED") == "1"
 
 
-func _begin_build(id: String, screen: String, mode: String) -> void:
+func _begin_build(id: String, screen: String, mode: String, ahead := false) -> void:
 	var fresh: DriveScene = load(scene_file_path).instantiate()
 	fresh.track_choice = id
 	var rt := fresh.get_node("RaceTrack") as RaceTrack
 	rt.track_id = id
+	rt.ahead = ahead
+	_ahead = ahead
 	# A track picked in the menu replaces a drawing handed over directly.
 	RaceTrack.sketch_stroke = PackedVector2Array()
 	var limits := CarLimits.new(car.tuning)
@@ -570,6 +618,8 @@ func _begin_build(id: String, screen: String, mode: String) -> void:
 		return
 	_next_job = LoadJob.new(func() -> void:
 		rt.prepare()
+		if rt.abandoned:
+			return
 		var line := RacingLine.new(rt, limits)
 		_next_line = line
 		# Loads the line saved for this layout, or solves it and saves it for next time.
@@ -652,7 +702,8 @@ func _poll_build() -> bool:
 			_swap_to_next()
 			return true
 	elif _pacer != null:
-		if _paced_phase < 3 or _car_waits():
+		# A track built ahead waits here for its drawing to be saved.
+		if _paced_phase < 3 or _ahead or _car_waits():
 			return false
 		_pacer = null
 	elif _next_job == null or not _next_job.done():
@@ -676,7 +727,7 @@ func _poll_build() -> bool:
 		_queued = {}
 		_next.free()
 		_next = null
-		_begin_build(q["id"], q["screen"], q["mode"])
+		_begin_build(q["id"], q["screen"], q["mode"], q.get("ahead", false))
 		return false
 	_finishing = true
 	# Entering the new scene into the tree can't be split up: say so on the page, whose
@@ -700,6 +751,8 @@ func _swap_to_next() -> void:
 	fresh.open_menu = 1
 	fresh.menu_screen = screen
 	fresh.prebuilt_line = _next_line
+	if _next_line.unsaved:
+		_next_line.save_cache()
 	_next_line = null
 	fresh.name = name
 	# The playground is the same on every track, and slow to build.
@@ -1817,7 +1870,7 @@ func _process(delta: float) -> void:
 		WebPage.ready()
 	var menu_live := warmup == null or (warmup.background and cover == null)
 	if menu_live and not _after_bake.is_valid():
-		if _next == null:
+		if _next == null or ahead_id() != "":
 			_poll_content()
 			if _content_card == "" and (warmup == null or not warmup.preview):
 				WebPage.idle()
