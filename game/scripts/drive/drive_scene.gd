@@ -394,6 +394,8 @@ func _ready() -> void:
 			_warm_up(Callable(), track.build_terrain_collision, true)
 		else:
 			_warm_up()
+	elif RainAhead.enabled():
+		add_child(RainAhead.new(self))
 
 
 ## Builds what a launch needs before this scene enters the tree, on a worker like a
