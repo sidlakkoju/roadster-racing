@@ -5,6 +5,8 @@ const HEADER := 110.0
 const FOOTER := 150.0
 const MIN_STEP := 4.0
 const GRID := 40.0
+## How long a finished drawing rests before its track starts building.
+const AHEAD_DELAY := 0.25
 const HINTS := ["drag to draw", "1 2 3 length", "⌫ clear", "⏎ save", "esc back"]
 
 var drive: DriveScene
@@ -20,6 +22,8 @@ var result := {}
 var _draft := UserTracks.new()
 var _name_edit: LineEdit
 var _shown := false
+## Time until the drawing's track starts building ahead of Save, or -1.
+var _ahead_in := -1.0
 var _remote_scale := 1.0
 var _remote_offset := Vector2.ZERO
 
@@ -38,15 +42,23 @@ func menu() -> FrontEnd:
 	return drive.menu
 
 
-func _update(_delta: float) -> void:
+func _update(delta: float) -> void:
 	var show := menu().active and menu().screen == FrontEnd.DRAW and not drive.settings_panel.visible
 	if show and not _shown:
 		begin()
 		springs.snap("open", 0.0)
 	if not show and _shown:
 		_name_edit.release_focus()
+		_ahead_in = -1.0
+		# Saving left the build for the menu to take over.
+		if drive.ahead_id() != menu().scene_track_id():
+			drive.drop_ahead()
 	_shown = show
 	visible = show
+	if _ahead_in >= 0.0 and show:
+		_ahead_in -= delta
+		if _ahead_in < 0.0:
+			drive.build_ahead(_draft.draft())
 	if visible:
 		var k := springs.peek("open", 1.0)
 		_name_edit.position = Vector2(_name_x(), size.y - 42.0 - 64.0 + (1.0 - k) * 14.0)
@@ -68,6 +80,8 @@ func clear() -> void:
 	drawing = false
 	message = ""
 	error = false
+	_ahead_in = -1.0
+	drive.drop_ahead()
 
 
 func set_length(i: int) -> void:
@@ -88,6 +102,8 @@ func clean() -> void:
 	cleaned.clear()
 	crossing_marks.clear()
 	result = _draft.preview(stroke, length())
+	_ahead_in = -1.0
+	drive.drop_ahead()
 	if not result["ok"]:
 		message = result["error"]
 		error = true
@@ -110,6 +126,7 @@ func clean() -> void:
 	message = "  ·  ".join(parts)
 	error = false
 	springs.snap("reveal", 0.0)
+	_ahead_in = AHEAD_DELAY
 
 
 func save() -> Dictionary:

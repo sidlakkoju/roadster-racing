@@ -31,6 +31,9 @@ var curb_reach := CURB_REACH
 var cache_path := DEFAULT_CACHE
 ## 0..1 while solve() runs (it may run on a worker thread; the menu reads this).
 var solve_progress := 0.0
+## True when build() solved the line for a drawing that wasn't saved yet. Its file waits
+## until the drawing is, or every redraw would leave one behind.
+var unsaved := false
 var apexes := PackedInt32Array()
 var _solved := PackedFloat32Array()
 
@@ -120,7 +123,9 @@ func build(pacer: BuildPacer = null) -> void:
 		line_d = _solved
 		lambda_used = DEFAULT_LAMBDA
 		if track.custom and OS.get_environment("LINE_FILE") == "":
-			save_cache()
+			unsaved = track.ahead
+			if not unsaved:
+				save_cache()
 
 
 func save_cache() -> int:
@@ -213,6 +218,9 @@ func _refine(start: PackedFloat32Array, seconds: float, pacer: BuildPacer, score
 				var improved := false
 				var c := 0
 				while c < n:
+					if track.abandoned:
+						_solved = d
+						return
 					if pacer != null and pacer.due():
 						var y := Time.get_ticks_msec()
 						await pacer.frame()

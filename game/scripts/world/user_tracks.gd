@@ -30,7 +30,11 @@ static var sorts := 0
 ## Only the drawing screen keeps an instance, for its current preview.
 var _preview_stroke: PackedVector2Array
 var _preview_length: float
+var _draft_id := ""
 var _preview := {}
+## The drawing on the drawing screen that a track is being built for before it is saved
+## (see draft()). find() returns it, but it isn't in the list or on disk.
+static var _draft := {}
 
 
 static func dir() -> String:
@@ -70,11 +74,14 @@ static func list() -> Array:
 
 static func find(id: String) -> Dictionary:
 	_refresh()
-	return _cache.get(file_id(id), {})
+	var file := file_id(id)
+	return _cache.get(file, _draft if _draft.get("id", "") == file else {})
 
 
+## True for a saved track.
 static func exists(id: String) -> bool:
-	return not find(id).is_empty()
+	_refresh()
+	return _cache.has(file_id(id))
 
 
 ## Cleans a drawing and measures the result. Returns {ok, error, control_points,
@@ -161,6 +168,7 @@ func preview(stroke: PackedVector2Array, length: float) -> Dictionary:
 	_preview_stroke = quantise(stroke)
 	_preview_length = length
 	_preview = analyse(_preview_stroke, length)
+	_draft_id = ""
 	# The editor can change its result, including the outline and crossing arrays.
 	return _preview.duplicate(true)
 
@@ -171,12 +179,36 @@ func save_drawing(stroke: PackedVector2Array, length: float, track_name: String)
 	var a := _preview if same else analyse(s, length)
 	if not a["ok"]:
 		return {"error": a["error"]}
+	var rec := _record(s, length, track_name, a)
+	# A track may already be building under the draft's id. Saving uses it up, so saving the
+	# same drawing again makes another track.
+	if same and _draft_id != "":
+		rec["id"] = _draft_id
+	if not _write(rec):
+		return {"error": "Couldn't save the track."}
+	if same:
+		_draft_id = ""
+	return rec
+
+
+## The catalogue id the drawing last previewed will be saved under, so its track can be
+## built before then. "" when that drawing isn't a track.
+func draft() -> String:
+	if not _preview.get("ok", false):
+		return ""
+	if _draft_id == "":
+		_draft = _record(_preview_stroke, _preview_length, "", _preview)
+		_draft_id = _draft["id"]
+	return PREFIX + _draft_id
+
+
+static func _record(s: PackedVector2Array, length: float, track_name: String, a: Dictionary) -> Dictionary:
 	var now := Time.get_datetime_string_from_system(true)
 	var id := "%x%04x" % [int(Time.get_unix_time_from_system() * 1000.0), randi() % 0x10000]
 	var pts: Array = []
 	for p in s:
 		pts.append([p.x, p.y])
-	var rec := {
+	return {
 		"format": FORMAT,
 		"id": id,
 		"name": _clean_name(track_name) if _clean_name(track_name) != "" else next_name(),
@@ -191,7 +223,6 @@ func save_drawing(stroke: PackedVector2Array, length: float, track_name: String)
 		"crossings": a["crossings"].map(func(m: Array) -> Array: return [snappedf(m[0], 0.1), snappedf(m[1], 0.1), m[2]]),
 		"outline": _thin(a["outline"]),
 	}
-	return rec if _write(rec) else {"error": "Couldn't save the track."}
 
 
 static func rename(id: String, new_name: String) -> bool:
