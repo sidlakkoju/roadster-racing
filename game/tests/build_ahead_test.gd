@@ -18,6 +18,11 @@ func _initialize() -> void:
 	OS.set_environment("PHONE_RACER_NO_SAVE", "1")
 	OS.set_environment("PHONE_RACER_TRACKS_DIR", DIR)
 	_empty(DIR)
+	# The AI learns a drawn track within seconds, and a track built after that takes its
+	# improved line. Both builds compared here must use the plain one.
+	node_added.connect(func(n: Node) -> void:
+		if n is AiTuner:
+			n.process_mode = Node.PROCESS_MODE_DISABLED)
 	var drive: DriveScene = load("res://scenes/drive.tscn").instantiate()
 	drive.open_menu = 1
 	get_root().add_child(drive)
