@@ -46,6 +46,14 @@ const FIRST_BATCH := 8
 const MAX_BATCH := 64
 const FAST_USEC := 30000
 const SLOW_USEC := 120000
+## Proxies up at a time where the engine lets the browser compile several shaders at
+## once (see _overlap), and while the menu is live.
+const AT_ONCE := 16
+const AT_ONCE_LIVE := 12
+## RenderingServer.RENDERING_INFO_DRAWS_WAITING_FOR_SHADERS, which only godot-dlss has.
+const WAITING_INFO := 11
+## Go back to one at a time when no shader has finished for this long.
+const STALL_USEC := 10_000_000
 ## Anything larger than this (m) is treated as reaching every light, like the tyre marks
 ## and racing line, whose bounds cover the whole world.
 const HUGE := 5000.0
@@ -76,6 +84,8 @@ var frames := 0
 var elapsed_usec := 0
 var cars_usec := 0
 var plan_usec := 0
+var first_picture_usec := 0
+var first_picture_frames := 0
 ## Jobs per light context, for the log.
 var cell_jobs: Array[int] = []
 
@@ -92,6 +102,10 @@ var background := false
 ## racing spares or claiming the full driving warm-up is complete.
 var preview := false
 var _background_view: SubViewport
+## The viewport that leaves out what isn't compiled yet, while overlapping.
+var _overlapping := RID()
+var _waiting := 0
+var _waiting_since := 0
 var _planned_state := ""
 var _eye: Camera3D
 var _was: Camera3D
@@ -124,6 +138,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_t0 = Time.get_ticks_usec()
+	if background and not preview and not WebPage.is_ready():
+		# Before the menu's first picture is drawn, still behind the loading screen.
+		_overlap(true, drive.view_3d())
 	_run()
 
 
@@ -157,6 +174,8 @@ func _run() -> void:
 			plan_usec = Time.get_ticks_usec() - start
 			_build_rig(camera)
 			_last_usec = Time.get_ticks_usec()
+			return
+		if not await _picture_complete():
 			return
 		# The menu camera has drawn its first frame. Keep preparing the
 		# driving shaders while the player chooses a car and track.
@@ -198,6 +217,9 @@ func _process(_delta: float) -> void:
 	var took := now - _last_usec
 	_last_usec = now
 	frames += 1
+	if _overlapping.is_valid():
+		_process_overlapped(now)
+		return
 	# Take down what has been up long enough.
 	while not _up.is_empty() and (_up[0][0] as int) <= frames:
 		for n: Node in _up[0][1]:
@@ -214,8 +236,88 @@ func _process(_delta: float) -> void:
 		_batch = mini(_batch * 2, MAX_BATCH)
 	elif took > SLOW_USEC:
 		_batch = maxi(_batch / 4, 1)
+	_put_up(_batch)
+
+
+## The usual way asks the browser for one shader and waits for it before the next, so
+## it never compiles two at once. Here the engine hands them over, leaves the proxies
+## out until their shaders are done, and the next ones go up meanwhile.
+func _process_overlapped(now: int) -> void:
+	var waiting := _draws_waiting()
+	if waiting != _waiting or waiting == 0:
+		_waiting = waiting
+		_waiting_since = now
+	elif now - _waiting_since > STALL_USEC:
+		# Draw the rest the usual way: it waits for whatever is left.
+		_overlap(false)
+		return
+	if not _up.is_empty():
+		if waiting > 0 or (_up[0][0] as int) > frames:
+			return
+		for n: Node in _up[0][1]:
+			n.queue_free()
+		_up.clear()
+	if _next < _jobs.size():
+		_put_up(AT_ONCE_LIVE if background and not preview else AT_ONCE)
+	else:
+		_finish()
+
+
+func _draws_waiting() -> int:
+	return RenderingServer.get_rendering_info(WAITING_INFO as RenderingServer.RenderingInfo)
+
+
+## Waits until the menu's first picture has everything in it. False if this left the scene.
+func _picture_complete() -> bool:
+	var clear := 0
+	var since := Time.get_ticks_usec()
+	while _overlapping.is_valid() and clear < 2 and Time.get_ticks_usec() - since < STALL_USEC:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return false
+		var waiting := _draws_waiting()
+		if waiting != _waiting:
+			_waiting = waiting
+			since = Time.get_ticks_usec()
+		clear = clear + 1 if waiting == 0 else 0
+		first_picture_frames += 1
+	first_picture_usec = Time.get_ticks_usec() - _t0
+	_overlap(false)
+	return true
+
+
+## Only Chrome and its relatives on a computer. In the iPhone simulator, Safari sometimes
+## lost the game's graphics with several shaders at once, and never with one at a time.
+## Other browsers haven't been tried.
+static func _can_overlap() -> bool:
+	if not OS.has_feature("web") or not RenderingServer.has_method("viewport_set_defer_shader_compilation"):
+		return false
+	return overlaps_in(str(JavaScriptBridge.eval("navigator.userAgent", true)))
+
+
+static func overlaps_in(user_agent: String) -> bool:
+	return user_agent.contains(" Chrome/") and not user_agent.contains("Mobile") and not user_agent.contains("Android")
+
+
+## Lets the browser compile several shaders at once in `in_view`.
+func _overlap(on: bool, in_view: Viewport = null) -> void:
+	if on and _can_overlap():
+		_overlapping = in_view.get_viewport_rid()
+		_waiting_since = Time.get_ticks_usec()
+	elif not _overlapping.is_valid():
+		return
+	RenderingServer.call("viewport_set_defer_shader_compilation", _overlapping, on)
+	if not on:
+		_overlapping = RID()
+
+
+func _exit_tree() -> void:
+	_overlap(false)
+
+
+func _put_up(count: int) -> void:
 	var shown: Array[Node] = []
-	var end := mini(_next + _batch, _jobs.size())
+	var end := mini(_next + count, _jobs.size())
 	while _next < end:
 		var job: Array = _jobs[_next]
 		_next += 1
@@ -230,6 +332,7 @@ func _process(_delta: float) -> void:
 
 func _finish() -> void:
 	done = true
+	_overlap(false)
 	progress = 1.0
 	elapsed_usec = Time.get_ticks_usec() - _t0
 	for entry: Array in _up:
@@ -573,6 +676,7 @@ func _build_rig(cam: Camera3D) -> void:
 		add_child(_eye)
 	_eye.global_transform = Transform3D(Basis(), EYE_AT)
 	_eye.make_current()
+	_overlap(true, _background_view if background else drive.view_3d())
 	_rig = Node3D.new()
 	_rig.name = "Rig"
 	_rig.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF

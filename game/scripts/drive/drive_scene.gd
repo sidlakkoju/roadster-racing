@@ -1026,7 +1026,7 @@ func _poll_warmup() -> void:
 			WebPage.loading(WARMUP_STAGE, warmup.progress)
 		return
 	if OS.is_stdout_verbose() or OS.has_feature("web"):
-		print("Shader warm-up: %d proxies %s in %d frames, %.0f ms (cars %.0f ms, plan %.0f ms)" % [warmup.proxies, warmup.cell_jobs, warmup.frames, warmup.elapsed_usec / 1000.0, warmup.cars_usec / 1000.0, warmup.plan_usec / 1000.0])
+		print("Shader warm-up: %d proxies %s in %d frames, %.0f ms (first picture %.0f ms in %d frames, cars %.0f ms, plan %.0f ms)" % [warmup.proxies, warmup.cell_jobs, warmup.frames, warmup.elapsed_usec / 1000.0, warmup.first_picture_usec / 1000.0, warmup.first_picture_frames, warmup.cars_usec / 1000.0, warmup.plan_usec / 1000.0])
 	warmup.queue_free()
 	warmup = null
 	if cover != null:
