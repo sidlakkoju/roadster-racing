@@ -68,7 +68,9 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   The godot-dlss engine lets the browser compile several of these shaders at once
   (`viewport_set_defer_shader_compilation`), for the warm-up and for the menu's
   first picture: it leaves out what isn't ready and the pass waits until nothing is.
-  Godot's own engine compiles them one at a time, which takes about four times as long.
+  Godot's own engine compiles them one at a time, which takes two to four times as long.
+  Only desktop Chrome and its relatives do this (`ShaderWarmup.overlaps_in`): in the iPhone
+  simulator, Safari lost its WebGL context in some runs. Test a browser before adding it.
   Native builds skip the shader warm-up. `PHONE_RACER_WARMUP=1` forces it on
   for a test (`game/tests/shader_warmup_test.gd`).
 - `shell.html` answers WebGL state queries the engine makes every frame from state

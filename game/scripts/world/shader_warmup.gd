@@ -48,7 +48,7 @@ const FAST_USEC := 30000
 const SLOW_USEC := 120000
 ## Proxies up at a time where the engine lets the browser compile several shaders at
 ## once (see _overlap), and while the menu is live.
-const AT_ONCE := 48
+const AT_ONCE := 16
 const AT_ONCE_LIVE := 12
 ## RenderingServer.RENDERING_INFO_DRAWS_WAITING_FOR_SHADERS, which only godot-dlss has.
 const WAITING_INFO := 11
@@ -286,9 +286,22 @@ func _picture_complete() -> bool:
 	return true
 
 
-## Lets the browser compile several shaders at once in `view`.
+## Only Chrome and its relatives on a computer. In the iPhone simulator, Safari sometimes
+## lost the game's graphics with several shaders at once, and never with one at a time.
+## Other browsers haven't been tried.
+static func _can_overlap() -> bool:
+	if not OS.has_feature("web") or not RenderingServer.has_method("viewport_set_defer_shader_compilation"):
+		return false
+	return overlaps_in(str(JavaScriptBridge.eval("navigator.userAgent", true)))
+
+
+static func overlaps_in(user_agent: String) -> bool:
+	return user_agent.contains(" Chrome/") and not user_agent.contains("Mobile") and not user_agent.contains("Android")
+
+
+## Lets the browser compile several shaders at once in `in_view`.
 func _overlap(on: bool, in_view: Viewport = null) -> void:
-	if on and OS.has_feature("web") and RenderingServer.has_method("viewport_set_defer_shader_compilation"):
+	if on and _can_overlap():
 		_overlapping = in_view.get_viewport_rid()
 		_waiting_since = Time.get_ticks_usec()
 	elif not _overlapping.is_valid():
