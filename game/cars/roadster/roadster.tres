@@ -9,7 +9,7 @@
 script = ExtResource("1_def")
 id = "roadster"
 display_name = "Tesla Roadster"
-plain_name = "Electric Roadster"
+plain_name = "Roadster"
 factory_tuning = ExtResource("2_tune")
 engine_sound = ExtResource("9_eng")
 model = ExtResource("3_model")
