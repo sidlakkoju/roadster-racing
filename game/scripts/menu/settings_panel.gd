@@ -8,6 +8,8 @@ const FLIGHT_MODES := ["STICK · ABSOLUTE", "STICK · RELATIVE", "FULL IMU"]
 const SPLIT_NAMES := ["AUTO", "HORIZONTAL", "VERTICAL"]
 const RATES := [60, 120]
 const WIDTH := 620.0
+## The App Store requires a link to the privacy policy inside the app.
+const LINKS := [["Privacy", "https://sidlakkoju.github.io/roadster-racing/privacy/"], ["Support", "https://sidlakkoju.github.io/roadster-racing/support/"]]
 
 var drive: DriveScene
 var focus := 0
@@ -192,6 +194,8 @@ func _draw() -> void:
 	layer(k, Vector2(0, (1.0 - k) * 22.0), 0.95 + 0.05 * k, r.get_center())
 	panel(r, 0.76)
 	heading(r.position + Vector2(32, 62), "SETTINGS", 35)
+	if Graphics.mobile() and not Graphics.web():
+		_draw_links(Vector2(r.end.x - 32, r.position.y + 58))
 	var y0 := r.position.y + 92.0
 	var x := r.position.x + PAD
 	var w := panel_width - PAD * 2.0
@@ -267,6 +271,15 @@ func _draw() -> void:
 		caps(Vector2(r.position.x + 32, r.end.y - 26), "↑↓ select   ←→ change   ⏎ %s   esc close" % action, Color(1, 1, 1, 0.55), 13)
 	_pointed = false
 	end_layer()
+
+
+func _draw_links(right: Vector2) -> void:
+	for link: Array in LINKS:
+		var w := Graphite.width(Graphite.caps(), String(link[0]).to_upper(), 14)
+		hit(Rect2(right.x - w - 12, right.y - 40, w + 24, 58), OS.shell_open.bind(link[1]), "url:%s" % link[0])
+		caps_r(right, link[0], DIM, 14)
+		draw_line(right + Vector2(-w, 5), right + Vector2(0, 5), a(Color(DIM, 0.6)), 1.0)
+		right.x -= w + 28
 
 
 func _draw_sensitivity(r: Rect2) -> void:

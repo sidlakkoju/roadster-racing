@@ -81,6 +81,16 @@ struct SettingsSheet: View {
                 } footer: {
                     footer("Shows send and echo rates, round trip times, the delay from your touch to the game on each link, haptics and motion under the camera buttons.")
                 }
+                Section {
+                    Link(destination: AppLinks.support) {
+                        row("Support", "questionmark.circle")
+                    }
+                    Link(destination: AppLinks.privacy) {
+                        row("Privacy policy", "hand.raised")
+                    }
+                } header: {
+                    header("About")
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Gr.ground)
