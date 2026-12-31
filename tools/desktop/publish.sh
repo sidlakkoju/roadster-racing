@@ -111,6 +111,19 @@ if superseded "$@"; then
   done
   exit 0
 fi
+# GitHub drops an asset's download count with the asset, so keep a running total of the
+# replaced ZIPs in the notes. tools/desktop/downloads.sh adds the current ones.
+body=$(gh api "$repo/releases/tags/desktop" --jq .body)
+retired=
+for file in "${others[@]}" "$mac"; do
+  total=0
+  [[ ! $body =~ $file=([0-9]+) ]] || total=${BASH_REMATCH[1]}
+  if [[ " ${files[*]} " == *" $file "* ]]; then
+    total=$((total + $(jq -r --arg name "$file" '.[] | select(.name == $name) | .download_count // 0' <<<"$assets")))
+  fi
+  retired+=" $file=$total"
+done
+notes+=$'\n\n'"<!-- downloads of replaced builds:$retired -->"
 rename() {
   gh api -X PATCH "$repo/releases/assets/$1" -f name="$2" --silent
 }

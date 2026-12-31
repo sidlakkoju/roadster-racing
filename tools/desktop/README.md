@@ -66,3 +66,14 @@ From tools/desktop/setup run `go test ./...`, `go vet ./...` and `python3 packag
 After the matching desktop game with maintenance support is live, publish approved artifacts under the separate GitHub release tag `installers`. Use exactly the names in package.py. Keep that release in draft until verified. Website links upgrade independently for each published asset. Removing an installer asset restores the manual ZIP link. Setup trashes only the running installer after success, never the enclosing downloaded archive or an arbitrary file.
 
 For verification, launch from the installed location, open Settings → Game maintenance, and exercise update checking, repair and the automatic update toggle. Automatic updates are off by default. An enabled client checks once per launch, stages the full game and waits for the initiating process to quit. Repair refreshes the entire installation from a verified archive. Keep user files outside the managed installation directory. If registration fails, the helper attempts to restore the previous installation. After a power loss inspect sibling .roadster-backup-* directories before reinstalling. The helper itself is refreshed by rerunning setup.
+
+## Download counts
+
+`tools/desktop/downloads.sh` prints the downloads of each file. GitHub deletes a file's count when a build replaces it, so `publish.sh` keeps the replaced builds' total in a comment in the release notes.
+
+[`tools/stats.sh`](../stats.sh) prints those totals and, below them, the site's page views, download clicks and browser game events from [GoatCounter](https://sidlakkoju.goatcounter.com). The two measure different things:
+
+- **GitHub** counts every completed request for a file, including updates, bots and repeats. An installer also downloads a ZIP, so don't add installers to ZIPs.
+- **GoatCounter** counts people who clicked a download button, about once each per 8 hours. Ad blockers hide some of them.
+
+It needs a GoatCounter API key with only the "Read statistics" permission: create one under your username, **API**, and save it to `~/.config/goatcounter/token` (mode 600) or set `GOATCOUNTER_TOKEN`.

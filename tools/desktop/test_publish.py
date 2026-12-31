@@ -71,6 +71,16 @@ esac
         assert "next-232-1-" + MAC not in log and "Notarized " + "b"*40 in log
         assert "2"*64 + "  " + MAC in (dist / "SHA256SUMS").read_text()
 
+        # Replaced ZIPs add their downloads to the totals in the notes. The Mac's stays.
+        (dist / "assets").write_text(json.dumps([dict(a, download_count=a["id"] * 10) for a in assets]))
+        env["NOTES"] = ("Linux and Windows built from " + "e"*40 + f". <!-- downloads of replaced builds: "
+                        f"{NAMES[0]}=5 {NAMES[1]}=0 {MAC}=7 -->")
+        (dist / "log").write_text("")
+        run("publish.sh")
+        assert f"replaced builds: {NAMES[0]}=15 {NAMES[1]}=20 {MAC}=7 -->" in (dist / "log").read_text()
+        del env["NOTES"]
+        (dist / "assets").write_text(json.dumps(assets))
+
         # GitHub can refuse the tag. The downloads and notes must still be finished.
         (dist / "log").write_text("")
         env["FAIL_TAG"] = "1"
