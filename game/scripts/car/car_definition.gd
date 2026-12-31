@@ -1,6 +1,8 @@
 class_name CarDefinition
 extends Resource
 
+const MAKERS := ["Tesla", "Porsche"]
+
 @export var id := ""
 @export var display_name := ""
 @export var plain_name := ""
@@ -11,9 +13,7 @@ extends Resource
 ## The model by path instead, loaded when the car is built (the web copy's cars, whose
 ## models can come in a later pack: tools/web/web_cars.py).
 @export var model_file := ""
-@export var show_branding := true:
-	get:
-		return show_branding and not plain_cars()
+@export var show_branding := true
 @export var driver_eye := Vector3.ZERO
 ## Vertical field of view in degrees and resting pitch in radians.
 @export var cockpit_fov := 56.0
@@ -90,15 +90,25 @@ func model_paths() -> PackedStringArray:
 	return out
 
 
-## The App Store builds leave out car makers' names and badges, which need the
-## makers' permission there. PHONE_RACER_PLAIN_CARS=1 does the same anywhere, for the
-## controller's models (tools/export_phone_assets.sh) and for tests.
-static func plain_cars() -> bool:
+static func hides_makers() -> bool:
 	return OS.has_feature("ios") or OS.get_environment("PHONE_RACER_PLAIN_CARS") == "1"
 
 
-func name_shown() -> String:
+func full_name() -> String:
 	return display_name if show_branding or plain_name == "" else plain_name
+
+
+func name_shown() -> String:
+	var shown := full_name()
+	if hides_makers():
+		for maker: String in MAKERS:
+			shown = shown.trim_prefix(maker + " ")
+	return shown
+
+
+func maker_shown() -> String:
+	var shown := full_name()
+	return shown.get_slice(" ", 0) if show_branding and not hides_makers() and " " in shown else ""
 
 
 func tuning_path() -> String:

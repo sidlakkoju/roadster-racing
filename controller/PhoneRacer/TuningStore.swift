@@ -85,6 +85,13 @@ final class TuningStore {
         var values: [Int: Double] = [:]
     }
 
+    static func withoutMaker(_ name: String) -> String {
+        for maker in ["Tesla ", "Porsche "] where name.hasPrefix(maker) {
+            return String(name.dropFirst(maker.count))
+        }
+        return name
+    }
+
     func begin(car: CatalogCar?) {
         target = car
         isOpen = true
@@ -221,7 +228,8 @@ final class TuningStore {
     private func apply(_ data: Data) {
         guard isOpen, let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let kind = message["t"] as? String else { return }
-        if let target, let name = message["car"] as? String, name != target.name {
+        let car = Self.withoutMaker(message["car"] as? String ?? "")
+        if let target, message["car"] is String, car != target.name {
             if rows.isEmpty { status = "Select \(target.name) in the game, then retry." }
             return
         }
@@ -232,7 +240,6 @@ final class TuningStore {
               let offset = (message["o"] ?? 0) as? Int,
               let count = (message["n"] ?? max(schema.count, values.count)) as? Int,
               offset >= 0, offset < count, max(schema.count, values.count) <= count - offset else { return }
-        let car = message["car"] as? String ?? ""
         if rows.isEmpty {
             let reply = Reply(car: car, count: count)
             for (i, row) in schema.enumerated() {

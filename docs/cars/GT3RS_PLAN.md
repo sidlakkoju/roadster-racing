@@ -2,7 +2,7 @@
 
 The game's car is the 992 generation (2023 on) in its standard road configuration, without the Weissach package. How the model is built is in its [log](../../art/cars/gt3rs/LOG.md).
 
-**Branding.** Full branding (crest, PORSCHE script, GT3 RS lettering, the real name in menus) is for this private build. Keep all of it behind `show_branding` on the car definition, so it can be removed in one step before the game is ever shared or published.
+**Branding.** Full branding (crest, PORSCHE script, GT3 RS lettering, the real name in menus) is for this private build. Keep all of it behind `show_branding` on the car definition, so it can be removed in one step before the game is ever shared or published. The iOS game and controller only drop "Tesla" and "Porsche" from the names they show; the models keep their badges. `PHONE_RACER_PLAIN_CARS=1` shows those names anywhere.
 
 ## Sources
 

@@ -660,8 +660,7 @@ func _tune() -> void:
 
 
 func _model(def: CarDefinition) -> String:
-	var name_parts := def.name_shown().split(" ", false, 1)
-	return name_parts[-1].to_upper() if def.show_branding else def.name_shown().to_upper()
+	return def.name_shown().trim_prefix(def.maker_shown() + " ").to_upper()
 
 
 func _car_step(p: float, live: bool) -> void:
@@ -792,7 +791,7 @@ func _caliper_swatches(y: float, w: float) -> void:
 
 func _poster(def: CarDefinition) -> void:
 	var stats: Dictionary = _info(def).stats
-	var brand := def.name_shown().get_slice(" ", 0) if def.show_branding and " " in def.name_shown() else "Roadster Racing"
+	var brand := def.maker_shown() if def.maker_shown() != "" else "Roadster Racing"
 	var model := _model(def)
 	var fs := Graphite.display_size(model, 144, size.x * 0.45)
 	var sc := minf(size.y / 900.0, 1.12)
