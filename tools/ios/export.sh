@@ -3,10 +3,13 @@ set -euo pipefail
 root=${0:A:h:h:h}
 mode=${1:-debug}
 preset=${2:-iOS}
-source "$root/tools/ios/engine.sh"
-if [[ ! -f "$templates/ios.zip" ]]; then
-  "$root/tools/ios/install_templates.sh"
+template="$root/tools/ios/template.py"
+export PHONE_RACER_CACHE=${${PHONE_RACER_CACHE:-$HOME/.cache/phone-racer}:a}
+"$template"
+if [[ $preset == iOS ]]; then
+  GODOT_IOS=$("$template" --editor)
 fi
+source "$root/tools/ios/engine.sh"
 # Both libraries embed the Metal source. Ignore Cargo's generated files
 # when checking whether the user changed the inputs to either build.
 native_build_stale() {
@@ -39,18 +42,19 @@ else
     exit 1
   fi
 fi
-saved_settings=$(mktemp)
-cp project.godot "$saved_settings"
+saved=$(mktemp -d)
+cp project.godot export_presets.cfg "$saved/"
 baked=""
 cleanup() {
-  cp "$saved_settings" "$root/game/project.godot"
-  rm -f "$saved_settings"
+  cp "$saved"/* "$root/game/"
+  rm -rf "$saved"
   if [[ -n "$baked" ]]; then
     rm -rf "$baked"
   fi
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+"$template" --use "$root/game" "$preset" "$editor"
 if [[ $preset == "iOS Simulator" ]]; then
   # The iOS view selects its framebuffer from the packed project setting,
   # independently of the renderer selected by godot_cmdline in Info.plist.
@@ -59,7 +63,7 @@ if [[ $preset == "iOS Simulator" ]]; then
     /^renderer\/rendering_method\.mobile=/ { next }
     { print }
     /^\[rendering\]$/ { print "renderer/rendering_method.mobile=\"gl_compatibility\"" }
-  ' "$saved_settings" > project.godot
+  ' "$saved/project.godot" > project.godot
 elif [[ $preset == "iOS" ]]; then
   # A fresh directory ensures we never package geometry from an older build.
   mkdir "$root/game/baked_start"
@@ -76,6 +80,7 @@ fi
 cleanup
 trap - EXIT HUP INT TERM
 [[ -d "$out/PhoneRacerGame.xcodeproj" ]] || { echo "export failed; full log in ${log#$root/}" >&2; exit 1; }
+"$template" --check "$mode" "$out"
 if [[ $preset == iOS ]]; then
   # Godot generates this translation unit for app-specific C++ code.
   # A launch scheme environment variable wouldn't reach TestFlight.

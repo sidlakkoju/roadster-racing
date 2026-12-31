@@ -6,15 +6,23 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
+
+import template
 
 HERE = Path(__file__).resolve().parent
+COMMIT = template.FORK.commit
 WARNING = "WARNING: Metal shader baking limited to SPIR-V: Unable to determine toolchain properties"
 EDITOR = """#!/bin/bash
+[[ "$*" != --version ]] || echo "4.8.stable.custom_build.$FAKE_COMMIT"
 [[ "$*" == *--export-* ]] || exit 0
 echo "$FAKE_LOG"
+cp export_presets.cfg "$FAKE_ROOT/exported_presets.cfg"
 out=$(dirname "${@: -1}")
-mkdir -p "$out/PhoneRacerGame.xcodeproj" "$out/PhoneRacerGame/dylibs/bin"
+mkdir -p "$out/PhoneRacerGame.xcodeproj" "$out/PhoneRacerGame/dylibs/bin" "$out/PhoneRacerGame.xcframework/ios-arm64"
+echo "$FAKE_ENGINE" > "$out/PhoneRacerGame.xcframework/ios-arm64/libgodot.a"
 echo "dummy.cpp in Sources" > "$out/PhoneRacerGame.xcodeproj/project.pbxproj"
 touch "$out/PhoneRacerGame/dummy.cpp"
 cp -R "$FAKE_ROOT/game/bin/libracer_godot.ios.xcframework" "$out/PhoneRacerGame/dylibs/bin/"
@@ -60,15 +68,21 @@ class ExportShaders(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         ios = self.root / "tools/ios"
         ios.mkdir(parents=True)
-        for name in ("export.sh", "check_shaders.py", "metal_sync.cpp"):
+        for name in ("export.sh", "template.py", "check_shaders.py", "metal_sync.cpp", "libracer_godot.xcprivacy"):
             shutil.copy(HERE / name, ios)
         for name in ("web/reblock_pack.py", "web/split_pck.py", "desktop/baked_shaders.py"):
             (self.root / "tools" / name).parent.mkdir(exist_ok=True)
             shutil.copy(HERE.parent / name, self.root / "tools" / name)
-        (self.root / "ios.zip").touch()
+        with mock.patch.object(template, "STORE", self.root / "cache/ios-templates"), \
+                mock.patch.dict(os.environ, RACER_IOS_TEMPLATE="build-from-fork"):
+            self.template = template.destination(template.NAME, template.build_template)
+        self.template.parent.mkdir(parents=True)
+        with zipfile.ZipFile(self.template, "w") as archive:
+            for mode in ("debug", "release"):
+                archive.writestr(f"libgodot.ios.{mode}.xcframework/ios-arm64/libgodot.a", f"{mode} engine {COMMIT}\n")
         self.script("editor", EDITOR)
         self.script("bin/xcrun", XCRUN)
-        (ios / "engine.sh").write_text('templates="$root"\neditor="$root/editor"\n')
+        (ios / "engine.sh").write_text('editor=$GODOT_IOS\n')
         framework = self.root / "game/bin/libracer_godot.ios.xcframework"
         plist = framework / "ios-arm64/libracer_godot.framework/Info.plist"
         plist.parent.mkdir(parents=True)
@@ -77,6 +91,8 @@ class ExportShaders(unittest.TestCase):
         (framework / "Info.plist").touch()
         (self.root / "game/bin/libracer_godot.dylib").touch()
         (self.root / "game/project.godot").write_text("[rendering]\n")
+        self.presets = (HERE.parents[1] / "game/export_presets.cfg").read_text()
+        (self.root / "game/export_presets.cfg").write_text(self.presets)
 
     def script(self, name, text):
         path = self.root / name
@@ -84,13 +100,15 @@ class ExportShaders(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def export(self, mode="release", libraries=(b"MTLB", b"MTLB"), log="", metal=0):
+    def export(self, mode="release", libraries=(b"MTLB", b"MTLB"), log="", metal=0, commit=COMMIT, engine=None):
         path = ""
         if libraries is not None:
             path = self.root / "fake.pck"
             pack(path, libraries)
         env = dict(os.environ, FAKE_ROOT=str(self.root), FAKE_LOG=log, FAKE_PACK=str(path),
-                   FAKE_IOS_METAL=str(metal), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+                   FAKE_IOS_METAL=str(metal), FAKE_COMMIT=commit[:9], FAKE_ENGINE=engine or f"{mode} engine {COMMIT}",
+                   GODOT_IOS=str(self.root / "editor"), PHONE_RACER_CACHE=str(self.root / "cache"),
+                   RACER_IOS_TEMPLATE="build-from-fork", PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
         return subprocess.run([self.root / "tools/ios/export.sh", mode], env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
 
@@ -126,6 +144,28 @@ class ExportShaders(unittest.TestCase):
         self.assert_blocked(self.export(libraries=()))
         (self.root / "build/ios/PhoneRacerGame.pck").unlink()
         self.assert_blocked(self.export(libraries=None))
+
+    def test_only_the_export_sees_the_template(self):
+        for mode in ("debug", "release"):
+            result = self.export(mode=mode)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            exported = set((self.root / "exported_presets.cfg").read_text().splitlines()) - set(self.presets.splitlines())
+            self.assertEqual(exported, {f'custom_template/{which}="{self.template}"' for which in ("debug", "release")})
+            self.assertEqual((self.root / "game/export_presets.cfg").read_text(), self.presets)
+            self.assertEqual((self.root / "game/project.godot").read_text(), "[rendering]\n")
+
+    def test_editor_from_another_commit_stops_before_export(self):
+        result = self.export(commit=template.STOCK.commit)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(f"is built from {COMMIT[:9]}", result.stdout)
+        self.assertFalse((self.root / "build/ios/export.log").exists())
+        self.assertEqual((self.root / "game/export_presets.cfg").read_text(), self.presets)
+
+    def test_another_engine_in_the_export_fails(self):
+        result = self.export(engine=f"release engine {template.STOCK.commit}")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("is not the build-from-fork iOS template's", result.stdout)
+        self.assertNotIn("Xcode project exported", result.stdout)
 
     def test_debug_only_warns(self):
         result = self.export(mode="debug", libraries=(b"",), log=WARNING)
