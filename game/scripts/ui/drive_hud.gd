@@ -227,7 +227,7 @@ func _draw() -> void:
 	if drive.rocket_available():
 		var supply := Rect2(size.x - M - 250, speed_r.position.y - (290 if details else 144), 250, 96)
 		if compact:
-			supply.position = Vector2(size.x - M - 250, TOP + COMPACT_MAP + 10)
+			supply = compact_copv_rect()
 		var levels: Vector3 = car._core.copv_levels(drive.time.displayed_frame())
 		# A pane has no room to spare for full tanks.
 		if not in_pane or levels.y < 0.995:
@@ -317,6 +317,14 @@ func speedo_rect() -> Rect2:
 	if compact:
 		return Rect2(roundf(size.x * 0.5) - 78, size.y - SPEED_BOTTOM - 102, 156, 102)
 	return Rect2(Vector2(size.x - M - SPEED.x, size.y - SPEED_BOTTOM - SPEED.y), SPEED)
+
+
+func compact_timer_rect() -> Rect2:
+	return Rect2(size.x * 0.5 - 220, TOP, 440, 80)
+
+
+func compact_copv_rect() -> Rect2:
+	return Rect2(size.x - M - 250, TOP + COMPACT_MAP + 10, 250, 96)
 
 
 func _card(r: Rect2, tint := Graphite.GLASS) -> void:
@@ -508,7 +516,7 @@ func _clock(at: Vector2, value: String, px: int, color: Color) -> void:
 
 func _timer_card(caption: String, right: String, big: String, best: String, delta: float, foot: String, foot_col := MUTED, unit := "") -> void:
 	if compact:
-		_widget("timer", Rect2(size.x * 0.5 - 220, TOP, 440, 80))
+		_widget("timer", compact_timer_rect())
 		_timer_compact(caption, right, big, best, delta, unit)
 		_end_widget()
 		return

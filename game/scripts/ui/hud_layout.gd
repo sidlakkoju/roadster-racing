@@ -11,7 +11,9 @@ const NAMES := {
 	"wheels": "Tyres", "inputs": "Inputs", "link": "Telemetry",
 }
 const PEDALS := ["brake_track", "throttle_track"]
-const DEFAULT_PEDAL_SCALE := 0.8
+# Size of a widget nobody has resized, as a part of its base. Saved layouts store a
+# multiplier of the base, so change this and not the base to keep them as they are.
+const DEFAULT_SCALES := {"brake_track": 0.8, "throttle_track": 0.8, "fly": 0.64}
 const NONE := -2
 const MOUSE := -1
 
@@ -139,10 +141,8 @@ func place(key: String, base: Rect2) -> Rect2:
 		bases[key] = base
 	var layout := _draft if visible else _saved
 	if not layout.has(key):
-		# Use the same center and scale as two minus taps from 100%.
-		# Keep the original base for the editor and existing saved layouts.
-		if key in PEDALS:
-			return _fit_rect(key, base, base.get_center(), DEFAULT_PEDAL_SCALE)
+		if DEFAULT_SCALES.has(key):
+			return _fit_rect(key, base, base.get_center(), DEFAULT_SCALES[key])
 		# The rev strip travels with the speedometer until moved separately.
 		if key == "rpm" and layout.has("speedo"):
 			var hud := drive.hud

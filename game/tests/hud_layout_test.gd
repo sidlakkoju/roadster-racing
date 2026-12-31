@@ -180,10 +180,10 @@ func _go() -> void:
 			_press(point, false)
 			await _wait()
 			_check((d.receiver.buttons & bit) == 0, key + " releases")
-		for old: Rect2 in [boost, fly]:
-			_press(old.get_center(), true)
-			_check(d.touch._owned("brake"), "old button position returns to the brake")
-			_press(old.get_center(), false)
+		for old: Array in [[boost, "brake"], [fly, "throttle"]]:
+			_press((old[0] as Rect2).get_center(), true)
+			_check(d.touch._owned(old[1]), "old button position returns to the " + old[1])
+			_press((old[0] as Rect2).get_center(), false)
 	d.time.pause()
 	await _wait()
 	await _open()
