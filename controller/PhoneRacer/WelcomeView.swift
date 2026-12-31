@@ -4,6 +4,23 @@ enum AppLinks {
     static let play = URL(string: "https://sidlakkoju.github.io/roadster-racing/play/")!
     static let privacy = URL(string: "https://sidlakkoju.github.io/roadster-racing/privacy/")!
     static let support = URL(string: "https://sidlakkoju.github.io/roadster-racing/support/")!
+
+    /// An email to support that already names the app and device. The player sees it before sending.
+    @MainActor static var email: URL {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = "roadsterracing.support@gmail.com"
+        parts.queryItems = [
+            URLQueryItem(name: "subject", value: "Roadster Racing Controller support"),
+            URLQueryItem(name: "body", value: "What happened?\n\n\n\nApp: Roadster Racing Controller \(version)\nDevice: \(model), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"),
+        ]
+        return parts.url!
+    }
 }
 
 /// What the app shows until it is paired. Without a game to steer, the driving

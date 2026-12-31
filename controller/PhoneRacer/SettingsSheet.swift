@@ -21,6 +21,7 @@ struct SettingsSheet: View {
     let onPair: () -> Void
     let onMainMenu: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage("diagnostics") private var diagnostics = false
 
     var body: some View {
@@ -83,7 +84,15 @@ struct SettingsSheet: View {
                 }
                 Section {
                     Link(destination: AppLinks.support) {
-                        row("Support", "questionmark.circle")
+                        row("Help", "questionmark.circle")
+                    }
+                    Button {
+                        openURL(AppLinks.email) { opened in
+                            // Without a mail app, the support page still has the address.
+                            if !opened { openURL(AppLinks.support) }
+                        }
+                    } label: {
+                        row("Contact support", "envelope")
                     }
                     Link(destination: AppLinks.privacy) {
                         row("Privacy policy", "hand.raised")
