@@ -340,7 +340,10 @@ func _apply(o: PackedFloat64Array) -> void:
 		c.crossings = int(o[b + 12])
 		c.progress = o[b + 13]
 		c.position = int(o[b + 14])
-		c.finished = o[b + 15] > 0.5
+		var finished := o[b + 15] > 0.5
+		if finished and not c.finished and c == player:
+			WebPage.count("race-finish")
+		c.finished = finished
 		c.finish_time = o[b + 16]
 		c.lap_start = o[b + 17]
 		c.last_lap = o[b + 18]

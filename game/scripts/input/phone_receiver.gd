@@ -196,6 +196,8 @@ func _physics_process(delta: float) -> void:
 	last_packet_age_usec = now - _last_arrival if _last_arrival > 0 else -1
 	_mutex.unlock()
 	connected = last_packet_age_usec >= 0 and last_packet_age_usec < timeout_usec
+	if connected and _web != null:
+		WebPage.count("pair-phone")
 	if connected and _declares_activity and now - _last_activity >= ACTIVITY_INTERVAL_USEC:
 		_last_activity = now
 		NativeDevice.declare_user_activity()

@@ -13,6 +13,7 @@ static var _busy := false
 static var _on_hidden: JavaScriptObject
 static var _busy_stage := ""
 static var _busy_fraction := -1.0
+static var _counted := {}
 
 
 static func active() -> bool:
@@ -39,6 +40,15 @@ static func config(key: String) -> String:
 static func publish(key: String, value: String) -> void:
 	if active():
 		JavaScriptBridge.eval("window.phoneRacer && (window.phoneRacer[%s] = %s)" % [JSON.stringify(key), JSON.stringify(value)], true)
+
+
+## Counts something the player did, once per page load (shell.html's count()). Web only: the
+## apps collect nothing, and their privacy policy says so.
+static func count(event: String) -> void:
+	if not active() or _counted.has(event):
+		return
+	_counted[event] = true
+	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.count && window.phoneRacer.count(%s)" % JSON.stringify(event), true)
 
 
 ## Whether the player is at this page rather than another window. True when the page can't say.

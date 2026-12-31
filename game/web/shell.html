@@ -535,6 +535,43 @@ window.phoneRacer = {
 }());
 </script>
 <script src="config.js"></script>
+<script>
+// Counts visits and events with GoatCounter (events: tools/web/README.md). It uses no cookies
+// and stores nothing. Only the published page counts, so local builds and CI don't, nor do
+// automated browsers, visitors who send Do Not Track, or browsers that opted out at
+// sidlakkoju.github.io/#toggle-goatcounter.
+(function () {
+	const pr = window.phoneRacer;
+	pr.count = function () {};
+	if (location.hostname !== 'sidlakkoju.github.io' || navigator.webdriver || navigator.doNotTrack === '1') return;
+	try {
+		if (localStorage.getItem('skipgc') === 't') return;
+	} catch (_) { /* Storage is blocked, so nobody opted out here. */ }
+	function send(fields) {
+		const query = new URLSearchParams(fields);
+		query.set('rnd', Math.random().toString(36).slice(2, 7));
+		navigator.sendBeacon('https://sidlakkoju.goatcounter.com/count?' + query);
+	}
+	const page = { p: location.pathname, t: document.title, s: screen.width };
+	// Campaign links only: ?signal= and the rest say nothing about where a visit came from.
+	if (/[?&](utm_|ref=)/.test(location.search)) page.q = location.search;
+	if (document.referrer && new URL(document.referrer).origin !== location.origin) page.r = document.referrer;
+	send(page);
+	const counted = new Set();
+	pr.count = function (event) {
+		if (counted.has(event)) return;
+		counted.add(event);
+		send({ p: event, t: event, e: '1' });
+	};
+	// Minutes with the game loaded and its page showing.
+	let minutes = 0;
+	setInterval(() => {
+		if (document.hidden || !pr.gameReady) return;
+		minutes++;
+		if (minutes === 5 || minutes === 15 || minutes === 30) pr.count('played-' + minutes + 'min');
+	}, 60000);
+}());
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
@@ -707,6 +744,7 @@ const engine = new Engine(GODOT_CONFIG);
 	// reloading can't help).
 	function fail(err, title, reload) {
 		console.error(err);
+		window.phoneRacer.count('play-online-failed');
 		const notice = document.getElementById('notice');
 		notice.textContent = '';
 		const head = document.createElement('p');
@@ -751,6 +789,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	function showGame() {
 		performance.mark('phone-racer-menu');
+		window.phoneRacer.count('play-online-start');
 		loading.hidden = true;
 		document.body.classList.add('started');
 		if (!window.phoneRacer.touch) {

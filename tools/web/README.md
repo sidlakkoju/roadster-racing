@@ -327,3 +327,27 @@ python3 serve.py ../../build/web 8060 &
 (cd ../../web/signal && npx wrangler dev --port 8787) &
 node test_phone_link.mjs http://localhost:8060 ws://127.0.0.1:8787 chrome
 ```
+
+## Visit counts
+
+The published page counts its visits with [GoatCounter](https://sidlakkoju.goatcounter.com),
+which sets no cookies. It also sends these events, each at most once per page load:
+
+| Event | When |
+|---|---|
+| `play-online-start` | The game has loaded and shows the garage |
+| `play-online-failed` | The page shows its error card |
+| `race-start`, `hotlap-start`, `free-start`, `topspeed-start` | The player starts that mode |
+| `race-finish` | Player 1 finishes a race |
+| `pair-phone` | A phone's first input arrives |
+| `played-5min`, `played-15min`, `played-30min` | Minutes with the game loaded and its page showing |
+
+GoatCounter counts a repeated event from the same visitor once per 8 hours, so the numbers
+are players, not races. Add an event with `WebPage.count("name")`.
+
+Nothing is sent by the native apps, whose App Store privacy label is "Data Not Collected",
+or by local builds, CI, automated browsers and visitors who send Do Not Track. To leave out
+your own visits, open <https://sidlakkoju.github.io/#toggle-goatcounter> once per browser.
+
+The rest of the site's events and how to query them are in the
+[site's analytics guide](https://github.com/sidlakkoju/sidlakkoju.github.io/blob/main/site/ANALYTICS.md).
