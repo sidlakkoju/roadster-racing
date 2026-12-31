@@ -167,6 +167,14 @@ class ExportShaders(unittest.TestCase):
         self.assertIn("is not the build-from-fork iOS template's", result.stdout)
         self.assertNotIn("Xcode project exported", result.stdout)
 
+    def test_only_a_complete_export_keeps_its_shader_cache(self):
+        cache = self.root / "game/.godot/exported/file_cache"
+        for mode, library, kept in (("release", b"MTLB", True), ("release", b"", False), ("debug", b"", False)):
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.touch()
+            self.export(mode=mode, libraries=(b"MTLB", library))
+            self.assertEqual(cache.exists(), kept, (mode, library))
+
     def test_debug_only_warns(self):
         result = self.export(mode="debug", libraries=(b"",), log=WARNING)
         self.assertEqual(result.returncode, 0, result.stdout)

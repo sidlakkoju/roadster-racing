@@ -84,7 +84,7 @@ The first build takes several minutes, later ones about a minute. Free signing e
 
 **If signing fails** ("No Accounts" or "No profiles"), open `build/ios/PhoneRacerGame.xcodeproj` in Xcode, choose team **P3X24UJSH2** under Signing & Capabilities, pick your device and press Run.
 
-**If a release export says the Metal shaders were not fully baked** and `build/ios/export.log` has "created empty library", run it again. Godot can give two shader compilers the same temporary file, and then one shader is lost.
+**If a release export says the Metal shaders were not fully baked,** run it again. Godot sometimes gives two shader compilers the same temporary file, and one shader is lost. If it keeps failing, look in `build/ios/export.log`.
 
 **Good to know:**
 

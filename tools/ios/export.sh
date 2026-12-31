@@ -106,6 +106,7 @@ if [[ $preset == iOS ]]; then
   fi
   "$root/tools/ios/check_shaders.py" "$out/PhoneRacerGame.pck" || fully_baked=false
   if [[ $fully_baked == false ]]; then
+    rm -rf "$root/game/.godot/exported"
     if [[ $mode == release ]]; then
       echo "error: Metal shaders were not fully baked, so this release export can't ship; see ${log#$root/}" >&2
       exit 1
