@@ -81,7 +81,7 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: 16 * k) {
             step(1, "Open this page on your computer", k) {
                 HStack(spacing: 8 * k) {
-                    Text("sidlakkoju.github.io/\u{200B}roadster-racing/play")
+                    Text("sidlakkoju.github.io/\u{200B}roadster\u{2060}-\u{2060}racing/play")
                         .font(Gr.mono(12 * k))
                         .foregroundStyle(Gr.amber)
                         .fixedSize(horizontal: false, vertical: true)

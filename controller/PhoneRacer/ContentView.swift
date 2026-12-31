@@ -54,6 +54,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
+        .accessibilityHidden(welcoming)
         .overlay {
             if connectionOpen {
                 ConnectionCard(link: link, canReconnect: savedPayload != nil, haptics: haptics,
