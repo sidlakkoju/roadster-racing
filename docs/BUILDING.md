@@ -71,6 +71,8 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 tools/ios/install_templates.sh
 ```
 
+The second command gets [the engine](#the-ios-engine) ready, which takes about 20 minutes the first time.
+
 Then, with the device plugged in, unlocked, trusted and in Developer Mode:
 
 ```bash
@@ -81,6 +83,8 @@ tools/ios/install_game.sh          # or: install_game.sh debug, for logs in Xcod
 The first build takes several minutes, later ones about a minute. Free signing expires after 7 days here too.
 
 **If signing fails** ("No Accounts" or "No profiles"), open `build/ios/PhoneRacerGame.xcodeproj` in Xcode, choose team **P3X24UJSH2** under Signing & Capabilities, pick your device and press Run.
+
+**If a release export says the Metal shaders were not fully baked** and `build/ios/export.log` has "created empty library", run it again. Godot can give two shader compilers the same temporary file, and then one shader is lost.
 
 **Good to know:**
 
@@ -102,13 +106,27 @@ xcrun devicectl device process launch --device <id> --environment-variables \
 
 Then copy `Documents/run1.log` back. It has frame times, 1% lows, draw calls, shader compiles and the thermal state. Add `BENCH` to pick steps: `menu_idle,cars,lights,race,race_lights,tracks`.
 
+### The iOS engine
+
+The app doesn't run Godot's official template. `tools/ios/template.py` pins one from [godot-dlss](https://github.com/sidlakkoju/godot-dlss), the fork the PC players and the web version use, by tag, commit and SHA-256. It has no DLSS.
+
+The pinned release has no iOS template to download yet, so the scripts compile it from the tag, once for each Mac. That needs about 3 GB of free space while it runs. The scripts fetch the Python it needs.
+
+They also compile an editor from the same commit and export with it. The export compiles the Metal shaders into files named after the editor's commit. An engine from another commit doesn't find them, so the phone would compile every shader itself while the game starts. An export with the wrong editor stops with an error.
+
+- **Go back to Godot's engine:** set `USE = "stock"` in `template.py` and merge. `RACER_IOS_TEMPLATE=stock` does it for one command.
+- **Update it:** publish a release of the fork with the `ios.zip` that its `iOS template` workflow built for the tag. Then change the tag, commit and SHA-256 in the `FORK` line.
+- **Compile it anyway:** set `RACER_IOS_TEMPLATE=build-from-fork`, or run `tools/ios/install_templates.sh --build-from-fork`.
+
+`python3 tools/ios/test_template.py` tests this.
+
 ## iOS Simulator
 
 ```bash
 tools/ios/build_simulator.sh
 ```
 
-The app lands in `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app`. It needs Python 3.10 or newer. On Apple silicon the first run also compiles Godot's engine library for arm64, because the official template only has Intel code. Later builds reuse it.
+The app lands in `build/ios-sim/dd/Build/Products/Debug-iphonesimulator/PhoneRacerGame.app`. The first run also compiles an arm64 Simulator library from [the same engine](#the-ios-engine). Later builds reuse it.
 
 Use the simulator to check input and app switching. It draws in software with OpenGL, so it can take seconds per frame. Test graphics, frame rate and haptics on a real device. The build includes `game/tests/`, so capture scripts run with `--script res://tests/<script>.gd`.
 

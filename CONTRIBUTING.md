@@ -90,7 +90,7 @@ When you merge a PR that changes what ships on iOS, upload the affected app usin
 - For Roadster Racing Controller, run `tools/ios/testflight.sh controller <merge-sha> --upload`. Include changes to its generated models and catalog.
 - Run both when both apps change. Skip web-only, desktop-only, test-only, documentation and workflow changes that leave the apps unchanged.
 
-The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.
+The script stages tracked files from that commit, includes the main checkout's optional HD sky and ground, and builds a Release archive without touching a paired device. The controller also needs XcodeGen and Blender. The first game upload after an engine change also compiles [the engine](docs/BUILDING.md#the-ios-engine), which takes about 20 minutes. Omit `--upload` for a local archive only. Xcode handles signing and build numbering. Archives stay in Xcode Organizer.
 
 For unattended uploads, keep the Mac awake with the user logged in. The script uses an App Store Connect team key for both Xcode steps when `~/.config/phone-racer/testflight/` exists. Keep exactly one `AuthKey_<ID>.p8` file and a plain text `issuer-id` containing the issuer UUID there. Restrict the directory to mode 700 and files to 600. Keep the key out of Git, logs and build artifacts. Local code signing still needs access to the signing identity.
 

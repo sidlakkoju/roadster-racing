@@ -215,7 +215,12 @@ class TemplateTest(unittest.TestCase):
             self.assertEqual(template.editor().name, "godot")
         self.assertEqual([[part for part in build if part.startswith(("platform=", "target="))] for build in self.builds], [
             ["platform=ios", "target=template_release"], ["platform=ios", "target=template_debug"], ["platform=macos", "target=editor"]])
-        self.assertEqual(self.stored(), ["godot", "ios.zip"])
+        self.assertEqual(self.stored(), ["_sc_", "godot", "ios.zip"])
+
+    def test_the_editor_keeps_its_caches_to_itself(self):
+        self.pin(None)
+        self.on_a_mac()
+        self.assertTrue(template.editor().with_name("_sc_").is_file())
 
     def test_build_from_fork_ignores_the_release(self):
         self.on_a_mac()

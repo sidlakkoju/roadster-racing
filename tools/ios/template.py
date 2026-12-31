@@ -11,6 +11,9 @@ Without options this gets the template ready. RACER_IOS_TEMPLATE picks another o
 A device export compiles the Metal shaders into files named after the editor's commit. An
 engine from another commit doesn't find them, so the phone compiles every shader again while
 the game starts. The fork's template therefore comes with an editor from the same commit.
+
+An editor can crash when it finds the cache of another build of the same Godot version. The
+_sc_ file makes the fork's editor keep its settings and caches in its own folder.
 """
 import argparse
 import fcntl
@@ -100,7 +103,8 @@ def scons(source, *settings):
     if not uv.exists():
         run(sys.executable, "-m", "venv", environment)
         run(environment / "bin/python", "-m", "pip", "-q", "--disable-pip-version-check", "install", "uv==0.13.15")
-    run(TOOLS / "heavy.py", "--gb", 10, uv, "tool", "run", "--python", "3.13", "--from", "scons==4.11.1", "scons",
+    run(TOOLS / "heavy.py", "--gb", 10, uv, "tool", "run", "--python", "3.13", "--from", "scons==4.11.1",
+        "--with", "zstandard==0.26.0", "scons",
         f"-j{min(os.cpu_count() or 2, 6)}", "arch=arm64", "production=yes", "dlss=no", *settings, cwd=source)
 
 
@@ -173,7 +177,9 @@ def editor():
     which, _ = chosen()
     if os.environ.get("GODOT_IOS") or which == "stock":
         return os.environ.get("GODOT_IOS", "")
-    return compiled("godot", build_editor)
+    program = compiled("godot", build_editor)
+    program.with_name("_sc_").touch()
+    return program
 
 
 def use(game, preset, program):
