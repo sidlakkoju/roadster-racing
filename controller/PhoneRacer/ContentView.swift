@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("webRoom") private var savedRoom = ""
     @AppStorage("webSignal") private var savedSignal = ""
     @State private var scanning = false
+    @State private var welcoming = false
     @State private var enteringHost = false
     @State private var connectionOpen = false
     @State private var manualHost = ""
@@ -53,6 +54,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
+        .accessibilityHidden(welcoming)
         .overlay {
             if connectionOpen {
                 ConnectionCard(link: link, canReconnect: savedPayload != nil, haptics: haptics,
@@ -65,7 +67,14 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.94).combined(with: .opacity))
             }
         }
+        .overlay {
+            if welcoming {
+                WelcomeView(haptics: haptics, onScan: { scanning = true }, onSkip: { welcoming = false })
+                    .transition(.opacity)
+            }
+        }
         .animation(Gr.spring, value: connectionOpen)
+        .animation(.easeInOut(duration: 0.25), value: welcoming)
         .animation(.easeInOut(duration: 0.25), value: menu.visible)
         .background(Gr.ground)
         .onReceive(stateTimer) { _ in
@@ -98,7 +107,7 @@ struct ContentView: View {
             if let saved = savedPayload {
                 link.pair(saved)
             } else {
-                scanning = true
+                welcoming = true
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -1018,7 +1027,11 @@ struct ContentView: View {
 
     private func openConnection() {
         releaseInputs()
-        connectionOpen = true
+        if savedPayload == nil && !link.snapshot().linked {
+            welcoming = true
+        } else {
+            connectionOpen = true
+        }
     }
 
     private func releaseInputs() {
@@ -1052,6 +1065,7 @@ struct ContentView: View {
         savedRoom = payload.room ?? ""
         savedSignal = payload.signal?.absoluteString ?? ""
         scanning = false
+        welcoming = false
         link.pair(payload)
     }
 

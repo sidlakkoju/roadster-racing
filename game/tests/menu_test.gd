@@ -161,6 +161,9 @@ func _initialize() -> void:
 		drive.settings_panel.open()
 	)
 	_queue(20, _shot.bind("settings"))
+	_queue(1, func() -> void:
+		var mail: String = drive.settings_panel.support_mail()
+		_check(mail.begins_with("mailto:roadsterracing.support@gmail.com?subject=") and not " " in mail and not "\n" in mail, "Contact support opens a filled-in email"))
 	_queue(5, func() -> void:
 		if not Graphics.web() and not Graphics.mobile() and not Graphics.forced("scale"):
 			var saved := drive.menu.settings().native_resolution

@@ -21,6 +21,7 @@ struct SettingsSheet: View {
     let onPair: () -> Void
     let onMainMenu: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage("diagnostics") private var diagnostics = false
 
     var body: some View {
@@ -80,6 +81,24 @@ struct SettingsSheet: View {
                     header("Controller")
                 } footer: {
                     footer("Shows send and echo rates, round trip times, the delay from your touch to the game on each link, haptics and motion under the camera buttons.")
+                }
+                Section {
+                    Link(destination: AppLinks.support) {
+                        row("Help", "questionmark.circle")
+                    }
+                    Button {
+                        openURL(AppLinks.email) { opened in
+                            // Without a mail app, the support page still has the address.
+                            if !opened { openURL(AppLinks.support) }
+                        }
+                    } label: {
+                        row("Contact support", "envelope")
+                    }
+                    Link(destination: AppLinks.privacy) {
+                        row("Privacy policy", "hand.raised")
+                    }
+                } header: {
+                    header("About")
                 }
             }
             .scrollContentBackground(.hidden)

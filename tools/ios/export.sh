@@ -91,6 +91,8 @@ fi
 xcframework="$out/PhoneRacerGame/dylibs/bin/libracer_godot.ios.xcframework"
 for plist in "$xcframework"/ios-arm64*/libracer_godot.framework/Info.plist; do
   plutil -replace MinimumOSVersion -string 17.0 "$plist"
+  # The Rust library calls stat, which each framework has to declare itself.
+  cp "$root/tools/ios/libracer_godot.xcprivacy" "${plist:h}/PrivacyInfo.xcprivacy"
 done
 if [[ $preset == iOS ]]; then
   fully_baked=true
