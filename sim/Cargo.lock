@@ -214,6 +214,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e2ffeedd7b97d594425503b3963eb772e11932068c3c01e1d440bd71af50209"
 dependencies = [
  "gdextension-api",
+ "nanoserde",
+ "which",
 ]
 
 [[package]]
@@ -544,6 +546,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "which"
+version = "8.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "windows-link"

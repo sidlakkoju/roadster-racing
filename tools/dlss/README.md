@@ -39,6 +39,55 @@ Set `PHONE_RACER_DLSS_OBJECTS` to a directory to keep the compiled objects there
 CI does, so a new engine release recompiles only the files it affects.
 The engine and the SDK stay in `build/dlss-source`.
 
+### What goes into a desktop player
+
+`PLAYER_MODULES` in `release.py` applies only to the Linux and Windows downloads.
+The editor still imports all the source assets. The comparison player below
+runs source projects and keeps the normal Godot modules.
+
+| What the game needs | What to keep |
+| --- | --- |
+| Garage, track drawing and HUD | 2D nodes, controls and the text input menu. FreeType and the advanced text server shape the variable fonts, symbols and user-entered track names. |
+| Driving, flight and picking | Jolt, 3D physics and physics ray queries. The simulation builds its own racing line without Godot navigation. GPU ray queries run through RenderingDevice. |
+| Scenery | FastNoiseLite and Meshoptimizer. `FrontierScatter` calls `SurfaceTool.generate_tangents()` on the boulders at runtime. |
+| Shaders and upscaling | glslang, Forward+, Vulkan and the OpenGL fallback. |
+| Textures | Core PNG, WebP and BC decoding for compressed textures and sky bands. The woodland atlas test also decodes the ASTC import. The editor turns GLB into scenes and imports JPEG, SVG and HDR as textures. |
+| Sound | Godot's WAV and polyphonic playback, native mixing and FLAC clips decoded in Rust. |
+| Phone pairing | UDP, the native links and mbedTLS for random pairing keys. GDScript resolves the WebRTC and WebSocket types in WebPhoneLink even on desktop. |
+
+Keep deprecated APIs enabled for the extension's version lookup and for
+`Image.create()` in scripts. When adding a file format, check what the exported
+pack stores and whether any code opens the original file directly.
+
+Build the matching simulation library with `tools/build_desktop.py`. The
+threaded Rust bindings look up methods at launch, including methods on
+classes the game never calls. `player_api()` gives godot-rust the types from
+its pinned API and limits method bindings to the classes needed by the
+extension and godot-rust itself. Add a class there when the native library
+starts calling it. The normal editor library, Web and Apple builds keep
+their existing bindings.
+
+### Measure an exported Linux player
+
+Run the same export on a 1920×1080 display for each player. Warm the shader
+cache once, then alternate players and compare the medians. Run each player
+beside its own library, pack and NVIDIA runtime.
+
+```sh
+PHONE_RACER_PORT=0 PHONE_RACER_NO_SAVE=1 PHONE_RACER_LINKS=0 \
+GODOT_DLSS=1 GFX_TIER=default GFX_DLSS=0 GFX_AA=taa GFX_SCALE=1 \
+PHONE_RACER_BENCH="$PWD/tools/dlss/player_bench.gd" \
+tools/heavy.py --gb 10 tools/isolated.sh "build/desktop/Roadster Racing.x86_64" \
+  --display-driver x11 --rendering-driver vulkan --fullscreen --resolution 1920x1080 \
+  --disable-vsync --audio-driver Dummy
+```
+
+Startup ends at the first draw after the loading screen leaves. The bench
+opens a 12-car race, then uses the grid and fast corner cameras from
+`frontier_bench.gd` in Free Drive. It waits 180 frames at each position,
+times the next 800 with the monotonic clock and reports throughput and
+frame time percentiles across both views.
+
 ## Linux comparison and 2× Frame Generation experiment
 
 The separate Linux experiment lets you compare rendering modes and try
