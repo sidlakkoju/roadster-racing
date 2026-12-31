@@ -80,10 +80,12 @@ func _run() -> void:
 	var panel := drive.settings_panel
 	var sticks := PhoneReceiver.STICK | PhoneReceiver.ABSOLUTE_ROLL
 	_check(touch.flight_mode == TouchControls.FlightMode.ABSOLUTE and touch.buttons & sticks == sticks, "stick with steering center roll is the default")
-	var gap := Vector2(fly.x, (touch._r("boost").end.y + touch._r("fly").position.y) * 0.5)
-	touch._down(3, gap)
-	_check(touch._owned("fly") and not touch._owned("boost") and not touch._owned("brake"), "touch between buttons favors Fly without braking")
-	touch._up(3, gap, false)
+	touch._down(3, fly)
+	_check(touch._owned("fly") and not touch._owned("throttle"), "Fly does not press the throttle around it")
+	touch._up(3, fly, false)
+	touch._down(3, boost)
+	_check(touch._owned("boost") and not touch._owned("brake"), "Boost does not press the brake around it")
+	touch._up(3, boost, false)
 	_check(panel.rows().has("flight"), "touch settings offer flight controls")
 	panel._act("flight", 1)
 	_check(touch.flight_mode == TouchControls.FlightMode.RELATIVE, "relative roll selectable")

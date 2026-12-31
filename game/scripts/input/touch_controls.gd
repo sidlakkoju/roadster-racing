@@ -415,23 +415,20 @@ func _layout() -> Dictionary:
 	for key: String in ["brake_track", "throttle_track", "pause", "rewind_pill"]:
 		l[key] = drive.hud_layout.place(key, l[key])
 	if drive.rocket_available():
-		var x := maxf(s.x * 0.15, left + 56.0 * u)
-		var w := minf(ROCKET_WIDTH * u, s.x * 0.36 - x)
+		var w := minf(ROCKET_WIDTH * u, s.x * 0.36 - maxf(s.x * 0.15, left + 56.0 * u))
 		var y := minf(safe.end.y, s.y - 16.0 * u)
 		var span := minf(186.0 * u, s.y * 0.42)
-		var gap := span * 0.15
-		var split := y - span * 0.60
-		var boost_hit := Rect2(x, y - span, w, span * 0.40)
-		var fly_hit := Rect2(x, split, w, y - split)
-		var boost := boost_hit.grow_individual(0, 0, 0, -gap * 0.25)
-		var fly := fly_hit.grow_individual(0, -gap * 0.75, 0, 0)
+		# Boost goes between the pause button and the timer, Fly between the timer and
+		# the COPV panel. Measure from their usual places, not where the player put them.
+		var timer := _hud_rect(drive.hud.compact_timer_rect())
+		var copv := _hud_rect(drive.hud.compact_copv_rect())
+		var boost := Rect2(0, top, w, span * 0.3625)
+		boost.position.x = _between(left + PAUSE_SIZE * u, timer.position.x, w, 0.71)
+		var fly := Rect2(0, 0, w, span * 0.4875)
+		var shown := fly.size * float(HudLayout.DEFAULT_SCALES["fly"])
+		fly.position = Vector2(_between(timer.end.x, copv.position.x, shown.x, 0.373), top + 13.5 * u) - (fly.size - shown) * 0.5
 		l["boost"] = drive.hud_layout.place("boost", boost)
 		l["fly"] = drive.hud_layout.place("fly", fly)
-		# Bridge the original gap (mostly Fly), but leave the space between
-		# independently placed buttons free for other controls.
-		var stacked := boost.is_equal_approx(l.boost) and fly.is_equal_approx(l.fly)
-		l["boost_hit"] = boost_hit if stacked else l.boost
-		l["fly_hit"] = fly_hit if stacked else l.fly
 		var edge := s.x - maxf(s.x * 0.15, right + 56.0 * u)
 		var diameter := minf(136.0 * u, edge - s.x * 0.60)
 		if flight_mode != FlightMode.IMU and drive.car.pilot_mode() != 0 and not paused():
@@ -473,9 +470,17 @@ func _layout() -> Dictionary:
 
 
 func _speedo_rect() -> Rect2:
+	return _hud_rect(drive.hud.speedo_rect())
+
+
+func _hud_rect(r: Rect2) -> Rect2:
 	var hud := drive.hud
-	var r := hud.speedo_rect()
 	return Rect2(hud.position + r.position * hud.scale, r.size * hud.scale)
+
+
+# Where something this wide starts when `part` of the spare room is on its left.
+static func _between(from: float, to: float, width: float, part: float) -> float:
+	return from + maxf(to - from - width, 0.0) * part
 
 
 func _r(key: String) -> Rect2:
@@ -611,7 +616,7 @@ func _down(index: int, p: Vector2) -> bool:
 		_claim(index, "released" if _owned("stick") else "stick", p)
 		return true
 	for key in ["fly", "boost"]:
-		if _r(key + "_hit").has_point(p):
+		if _r(key).has_point(p):
 			_claim(index, key, p)
 			HapticsLink.tap()
 			return true
