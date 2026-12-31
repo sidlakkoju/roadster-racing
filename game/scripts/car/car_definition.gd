@@ -1,6 +1,8 @@
 class_name CarDefinition
 extends Resource
 
+const MAKERS := ["Tesla", "Porsche"]
+
 @export var id := ""
 @export var display_name := ""
 @export var plain_name := ""
@@ -88,8 +90,25 @@ func model_paths() -> PackedStringArray:
 	return out
 
 
-func name_shown() -> String:
+static func hides_makers() -> bool:
+	return OS.has_feature("ios") or OS.get_environment("PHONE_RACER_PLAIN_CARS") == "1"
+
+
+func full_name() -> String:
 	return display_name if show_branding or plain_name == "" else plain_name
+
+
+func name_shown() -> String:
+	var shown := full_name()
+	if hides_makers():
+		for maker: String in MAKERS:
+			shown = shown.trim_prefix(maker + " ")
+	return shown
+
+
+func maker_shown() -> String:
+	var shown := full_name()
+	return shown.get_slice(" ", 0) if show_branding and not hides_makers() and " " in shown else ""
 
 
 func tuning_path() -> String:

@@ -31,7 +31,7 @@ convert() {
 source "$root/tools/godot.sh"
 godot_bin=$(racer_godot)
 echo "Exporting cars, tracks and catalog from Godot"
-(cd "$root/game" && OUT="$godot_out" "$godot_bin" --headless --path . --script res://tools/export_phone_assets.gd >> "$log" 2>&1) || {
+(cd "$root/game" && PHONE_RACER_PLAIN_CARS=1 OUT="$godot_out" "$godot_bin" --headless --path . --script res://tools/export_phone_assets.gd >> "$log" 2>&1) || {
   echo "Godot export failed (see $log)" >&2
   exit 1
 }

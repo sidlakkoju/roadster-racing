@@ -73,7 +73,7 @@ func process() -> void:
 
 
 func _send_chunks(command: Dictionary, kind: String, key: String, items: Array) -> void:
-	var extra := {"car": schema.car_name(), "dirty": schema.unsaved}
+	var extra := {"car": schema.car.definition.full_name(), "dirty": schema.unsaved}
 	for body: Dictionary in chunks(kind, key, items, status, extra):
 		receiver.send_message(command["ip"], command["port"], PhoneReceiver.TYPE_TUNING, JSON.stringify(body).to_utf8_buffer())
 

@@ -117,6 +117,16 @@ struct TuningStoreTests {
         precondition(changed.rows[1].value == 1)
         precondition(targeted.operations.suffix(3) == ["set", "set", "set"])
 
+        for sent in ["Porsche 911 GT3 RS", "911 GT3 RS"] {
+            let (named, game) = open(CatalogCar(id: "gt3rs", name: "911 GT3 RS"))
+            game.deliver(#"{"t":"values","car":"Tesla Roadster","n":1,"o":0,"v":[9]}"#)
+            game.deliver(#"{"t":"schema","car":"\#(sent)","n":1,"o":0,"rows":[{"n":"gain"}],"v":[1]}"#)
+            try await waitFor { named.rows.count == 1 }
+            precondition(named.carName == "911 GT3 RS" && named.rows[0].value == 1)
+            game.deliver(#"{"t":"values","car":"\#(sent)","n":1,"o":0,"v":[2]}"#)
+            try await waitFor { named.rows[0].value == 2 }
+        }
+
         try await Task.sleep(for: .milliseconds(500))
         precondition(late.operations == ["schema"] && single.operations == ["schema"])
         precondition(request.operations == ["schema", "schema"])

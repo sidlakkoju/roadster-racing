@@ -285,7 +285,7 @@ struct MenuView: View {
     @ViewBuilder private var carButtons: some View {
         ForEach(store.catalog.cars.filter(\.available)) { car in
             Button { choose(car.id) } label: {
-                Text(car.shortName).stamp(selected: car.id == store.state.car)
+                Text(car.name.uppercased()).stamp(selected: car.id == store.state.car)
             }
             .frame(maxWidth: lineup ? .infinity : nil)
             .accessibilityLabel(car.name)
@@ -413,13 +413,6 @@ struct LeftPanel<Content: View>: View {
     }
 }
 
-private extension CatalogCar {
-    var shortName: String {
-        let model = name.split(separator: " ").dropFirst()
-        return model.isEmpty ? name.uppercased() : model.joined(separator: " ").uppercased()
-    }
-}
-
 struct CarStepPanel: View {
     let store: MenuStore
     let haptics: HapticsPlayer
@@ -427,12 +420,12 @@ struct CarStepPanel: View {
     var body: some View {
         if let car = store.car {
             VStack(alignment: .leading, spacing: 5) {
-                Text(car.name.contains(" ") ? String(car.name.prefix { $0 != " " }).uppercased() : "ROADSTER RACING")
+                Text("ROADSTER RACING")
                     .font(Gr.display(17))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .grLegible()
-                Text(car.shortName)
+                Text(car.name.uppercased())
                     .font(Gr.display(45))
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
