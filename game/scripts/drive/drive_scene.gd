@@ -1140,6 +1140,7 @@ func _wants_menu() -> bool:
 
 
 func start_mode(mode: String, track_id: String) -> void:
+	WebPage.count(mode + "-start")
 	if drawn_track_id() != "":
 		UserTracks.mark_raced(drawn_track_id())
 	last_lap = -1.0
