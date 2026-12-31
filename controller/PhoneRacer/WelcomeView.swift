@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppLinks {
-    static let play = URL(string: "https://sidlakkoju.github.io/roadster-racing/play/")!
+    static let game = URL(string: "https://sidlakkoju.github.io/roadster-racing/")!
     static let privacy = URL(string: "https://sidlakkoju.github.io/roadster-racing/privacy/")!
     static let support = URL(string: "https://sidlakkoju.github.io/roadster-racing/support/")!
 
@@ -64,7 +64,7 @@ struct WelcomeView: View {
                 .font(Gr.display(28 * k))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("Roadster Racing is a free game that runs in a web browser. No account and nothing to install.")
+            Text("Roadster Racing is a free game for your computer. No account needed.")
                 .font(Gr.title(14 * k, heavy: false))
                 .foregroundStyle(Gr.soft)
                 .fixedSize(horizontal: false, vertical: true)
@@ -96,14 +96,22 @@ struct WelcomeView: View {
 
     private func steps(_ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 16 * k) {
-            step(1, "Open this page on your computer", k) {
+            step(1, "On your computer, download Roadster Racing or play online at", k) {
                 HStack(spacing: 8 * k) {
-                    Text("sidlakkoju.github.io/\u{200B}roadster\u{2060}-\u{2060}racing/play")
-                        .font(Gr.mono(12 * k))
-                        .foregroundStyle(Gr.amber)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Link(destination: AppLinks.game) {
+                        Text("sidlakkoju.github.io/\u{200B}roadster\u{2060}-\u{2060}racing")
+                            .font(Gr.mono(12 * k))
+                            .underline()
+                            .foregroundStyle(Gr.amber)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("sidlakkoju.github.io/roadster-racing")
+                    .accessibilityHint("Opens in your browser")
                     Spacer(minLength: 0)
-                    ShareLink(item: AppLinks.play) {
+                    ShareLink(item: AppLinks.game) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 15 * k, weight: .bold))
                             .frame(width: 44, height: 44)
