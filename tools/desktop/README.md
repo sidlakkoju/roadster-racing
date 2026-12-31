@@ -70,3 +70,10 @@ For verification, launch from the installed location, open Settings → Game mai
 ## Download counts
 
 `tools/desktop/downloads.sh` prints the downloads of each file. GitHub deletes a file's count when a build replaces it, so `publish.sh` keeps the replaced builds' total in a comment in the release notes.
+
+[`tools/stats.sh`](../stats.sh) prints those totals and, below them, the site's page views, download clicks and browser game events from [GoatCounter](https://sidlakkoju.goatcounter.com). The two measure different things:
+
+- **GitHub** counts every completed request for a file, including updates, bots and repeats. An installer also downloads a ZIP, so don't add installers to ZIPs.
+- **GoatCounter** counts people who clicked a download button, about once each per 8 hours. Ad blockers hide some of them.
+
+It needs a GoatCounter API key with only the "Read statistics" permission: create one under your username, **API**, and save it to `~/.config/goatcounter/token` (mode 600) or set `GOATCOUNTER_TOKEN`.
