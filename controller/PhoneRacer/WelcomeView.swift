@@ -36,8 +36,10 @@ struct WelcomeView: View {
             let scale: CGFloat = pad ? 1.45 : min(1, geo.size.height / 370)
             HStack(alignment: .center, spacing: (pad ? 56 : 32) * scale) {
                 intro(scale)
+                    .accessibilityElement(children: .contain)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 steps(scale)
+                    .accessibilityElement(children: .contain)
                     .frame(maxWidth: .infinity)
             }
             .frame(maxWidth: 820 * scale)
@@ -64,7 +66,7 @@ struct WelcomeView: View {
                 .font(Gr.display(28 * k))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("Roadster Racing is a free game for your computer. No account needed.")
+            Text("Roadster Racing is a free game for your computer. No\u{00A0}account needed.")
                 .font(Gr.title(14 * k, heavy: false))
                 .foregroundStyle(Gr.soft)
                 .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +98,7 @@ struct WelcomeView: View {
 
     private func steps(_ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 16 * k) {
-            step(1, "On your computer, download Roadster Racing or play online at", k) {
+            step(1, "On your computer, download Roadster Racing or play online\u{00A0}at", k) {
                 HStack(spacing: 8 * k) {
                     Link(destination: AppLinks.game) {
                         Text("sidlakkoju.github.io/\u{200B}roadster\u{2060}-\u{2060}racing")
@@ -119,6 +121,7 @@ struct WelcomeView: View {
                     }
                     .accessibilityLabel("Send the link to your computer")
                 }
+                .padding(.bottom, -6 * k)
             }
             step(2, "Click Pair phone at the top of the game", k) { EmptyView() }
             step(3, "Scan the code it shows", k) { EmptyView() }
