@@ -96,14 +96,12 @@ def checkout(engine, source):
 
 def scons(source, *settings):
     environment = source / ".venv"
-    program = environment / "bin/scons"
-    if not program.exists():
-        if sys.version_info < (3, 10):
-            sys.exit("template.py: compiling Godot needs Python 3.10 or newer on PATH")
+    uv = environment / "bin/uv"
+    if not uv.exists():
         run(sys.executable, "-m", "venv", environment)
-        run(environment / "bin/python", "-m", "pip", "-q", "install", "scons==4.11.1")
-    run(TOOLS / "heavy.py", "--gb", 10, program, f"-j{min(os.cpu_count() or 2, 6)}",
-        "arch=arm64", "production=yes", "dlss=no", *settings, cwd=source)
+        run(environment / "bin/python", "-m", "pip", "-q", "--disable-pip-version-check", "install", "uv==0.13.15")
+    run(TOOLS / "heavy.py", "--gb", 10, uv, "tool", "run", "--python", "3.13", "--from", "scons==4.11.1", "scons",
+        f"-j{min(os.cpu_count() or 2, 6)}", "arch=arm64", "production=yes", "dlss=no", *settings, cwd=source)
 
 
 def build_template(source):
