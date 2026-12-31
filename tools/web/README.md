@@ -242,7 +242,7 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
 ## The web engine
 
 The page doesn't run Godot's official web template. `tools/web/template.py` pins one
-from [godot-dlss](https://github.com/sidlakkoju/godot-dlss), the fork the PC players use,
+from [godot-dlss](https://github.com/sidlakkoju/godot-dlss), the fork the desktop downloads use,
 by release and SHA-256. It has no DLSS. It starts the game sooner because it skips the
 default version of every scene shader, which nothing here draws. It also prepares
 terrain collision faster.

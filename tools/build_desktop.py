@@ -192,6 +192,16 @@ def used_shaders(home):
     return set(next(home.rglob("shaders_used.txt")).read_text(encoding="utf-8").split())
 
 
+def check_engine(player):
+    """Godot puts its own commit in the names of Metal shaders, so a player only finds the
+    ones its own build compiled. With any other it would silently compile them all again."""
+    editor, player = (subprocess.run([exe, "--version"], capture_output=True, text=True, check=True).stdout.split()[0]
+                      for exe in (EDITOR, player))
+    if editor != player:
+        sys.exit(f"Godot {editor} compiled the shaders, so the player {player} can't find them")
+    print(f"The editor and the player are both Godot {editor}", flush=True)
+
+
 def shutdown_shaders():
     """The shaders that Godot itself saves only while it quits, because nothing draws with them."""
     blank = BUILD / "blank"
@@ -323,6 +333,7 @@ def smoke_test():
         print(f"The game created {len(created)} shader files while its materials were saved; {len(missing)} aren't in the pack")
         if missing or not any(name.startswith("SceneForwardClustered") for name in created):
             sys.exit("Missing shaders:\n" + "\n".join(missing))
+        check_engine(exe)
     for file in (GAME / "tools/desktop/rt").glob("*.glslinc"):
         path = "res://" + file.relative_to(GAME).as_posix()
         if path not in pack.by_path or not pack.text(path):

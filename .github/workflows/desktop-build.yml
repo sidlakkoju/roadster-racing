@@ -151,7 +151,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.mac && '["macos-26-intel"]' || '["ubuntu-22.04", "windows-2025"]') }}
     runs-on: ${{ matrix.os == 'macos-26-intel' && 'macos-26' || matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: ${{ inputs.mac && 210 || 150 }}
     env:
       RACER_PREBUILT_LIBS: 1
       PHONE_RACER_PORT: 0
@@ -174,8 +174,7 @@ jobs:
           pattern: library-${{ matrix.os }}-*
           merge-multiple: true
           path: build/library
-      - name: Cache the Vulkan player and NVIDIA runtime
-        if: runner.os != 'macOS'
+      - name: Cache the engine
         id: player
         uses: actions/cache/restore@v5
         with:
@@ -189,11 +188,13 @@ jobs:
       # SCons tracks the engine's sources, flags and compiler, but not the headers
       # that come with the system, so those are part of the object cache's key.
       - name: Compiler and system headers
-        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        if: steps.player.outputs.cache-hit != 'true'
         shell: bash
         run: |
           if [[ $RUNNER_OS == Windows ]]; then
             ls -d /c/Program\ Files*/Microsoft\ Visual\ Studio/*/*/VC/Tools/MSVC/* /c/Program\ Files*/Windows\ Kits/10/Include/* > toolchain.txt
+          elif [[ $RUNNER_OS == macOS ]]; then
+            { xcodebuild -version; clang --version; xcrun --sdk macosx --show-sdk-build-version; } > toolchain.txt
           else
             dpkg-query -W 'clang*' 'lld*' '*-dev' > toolchain.txt
           fi
@@ -202,21 +203,21 @@ jobs:
           rm toolchain.txt
       - name: Compiled engine objects
         id: objects
-        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+        if: steps.player.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v5
         with:
           path: build/dlss-objects
           key: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-${{ hashFiles('tools/dlss/**') }}
           restore-keys: dlss-objects-${{ matrix.os }}-${{ env.DLSS_TOOLCHAIN }}-
-      - name: Build the Vulkan player with DLSS Super Resolution
-        if: runner.os != 'macOS' && steps.player.outputs.cache-hit != 'true'
+      - name: Build the engine
+        if: steps.player.outputs.cache-hit != 'true'
         env:
           PHONE_RACER_DLSS_OBJECTS: build/dlss-objects
         run: |
           python -m pip install scons==4.11.1 zstandard==0.26.0
           python tools/dlss/release.py
       - name: Save the compiled engine objects
-        if: runner.os != 'macOS' && github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true' && steps.objects.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true' && steps.objects.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: build/dlss-objects
@@ -224,14 +225,14 @@ jobs:
       # GitHub drops a cache nobody has read for 7 days, and the patches can go longer
       # than that without a change.
       - name: Keep the compiled engine objects from expiring
-        if: runner.os != 'macOS' && github.event_name != 'pull_request' && steps.player.outputs.cache-hit == 'true'
+        if: github.event_name != 'pull_request' && steps.player.outputs.cache-hit == 'true'
         uses: actions/cache/restore@v5
         with:
           path: build/dlss-objects
           key: dlss-objects-${{ matrix.os }}-latest
           restore-keys: dlss-objects-${{ matrix.os }}-
-      - name: Use the cached Vulkan player
-        if: runner.os != 'macOS' && steps.player.outputs.cache-hit == 'true'
+      - name: Use the cached engine
+        if: steps.player.outputs.cache-hit == 'true'
         run: python tools/dlss/release.py --cached
       - name: Test desktop release safeguards
         if: runner.os == 'Linux'
@@ -239,10 +240,12 @@ jobs:
           python tools/web/test_reblock_pack.py
           python tools/desktop/test_check_preloads.py
           python tools/desktop/test_baked_shaders.py
+          python tools/desktop/test_engine.py
           python tools/desktop/test_publish.py
           python tools/desktop/test_sign_ci.py
           python tools/test_import_cache.py
       - name: Godot and release template
+        if: runner.os != 'macOS'
         run: python tools/desktop/install.py
       # After an asset change the newest cache still has the rest, and
       # tools/import_cache.py drops what no longer matches. Only main saves one: it is
@@ -281,8 +284,8 @@ jobs:
         with:
           path: build/desktop-game/.godot/imported
           key: ${{ steps.imports.outputs.cache-primary-key }}
-      - name: Save the Vulkan player and NVIDIA runtime
-        if: runner.os != 'macOS' && github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true'
+      - name: Save the engine
+        if: github.ref == 'refs/heads/main' && steps.player.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: build/dlss-template
