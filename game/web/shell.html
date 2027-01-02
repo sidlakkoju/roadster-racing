@@ -1106,6 +1106,20 @@ const engine = new Engine(GODOT_CONFIG);
 		});
 		if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
 	}
+	// iOS gives pages inside other apps no worker, and then nothing used the core pack's gzip
+	// copy (tools/web/hash_names.py), which is little more than half the download. Unpack it
+	// here. If that fails, the engine's loader tries again and gets the pack itself.
+	function unpackHere() {
+		if (navigator.serviceWorker || typeof DecompressionStream !== 'function') return;
+		const plain = window.fetch;
+		let tried = false;
+		window.fetch = function (input, init) {
+			if (tried || input !== corePack.file) return plain.call(window, input, init);
+			tried = true;
+			return plain.call(window, input + '.gz.bin').then((packed) => packed.status === 200
+				? new Response(packed.body.pipeThrough(new DecompressionStream('gzip'))) : plain.call(window, input, init));
+		};
+	}
 	window.phoneRacer.setupPacks(pack ? 'mobile' : 'desktop');
 	// Emscripten requests the engine side module and the simulation in
 	// sequence after the loader finishes. Let both transfers start with it.
@@ -1118,6 +1132,7 @@ const engine = new Engine(GODOT_CONFIG);
 			link.href = href;
 			document.head.appendChild(link);
 		}
+		unpackHere();
 		return engine.startGame({
 			...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
 			onProgress: function (current, total) { if (total > 0) downloaded(current / total); },

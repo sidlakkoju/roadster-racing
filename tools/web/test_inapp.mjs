@@ -20,8 +20,9 @@ try {
 		viewport: { width, height }, deviceScaleFactor: software ? 1 : 3, isMobile: true, hasTouch: true,
 		userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22F76 Instagram 380.0.0.28.109',
 	});
-	const requests = [];
+	const requests = [], packs = [];
 	page.on('request', (request) => { if (/goatcounter/.test(request.url())) requests.push(request.url()); });
+	page.on('request', (request) => { const core = request.url().match(/\/index(?:\.mobile)?(?:\.[0-9a-f]{16})?(\.pck(?:\.gz\.bin)?)$/); if (core) packs.push(core[1]); });
 	const failed = new Promise((_, reject) => {
 		page.on('pageerror', reject);
 		page.on('crash', () => reject(new Error('The page crashed')));
@@ -41,6 +42,7 @@ try {
 		const reached = software ? 'phone-racer-menu' : 'phone-racer-race';
 		await page.waitForFunction((mark) => performance.getEntriesByName(mark).length > 0, reached, { timeout: software ? 180000 : 60000 });
 		assert.equal(await page.evaluate(() => 'serviceWorker' in navigator), false);
+		assert.deepEqual(packs, ['.pck.gz.bin'], 'the page unpacks the smaller copy of the core pack itself');
 		const seen = await page.evaluate(() => {
 			const canvas = document.getElementById('canvas');
 			const box = Element.prototype.getBoundingClientRect.call(canvas);

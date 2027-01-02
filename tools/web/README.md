@@ -213,6 +213,10 @@ The export is single-threaded with the Compatibility (WebGL 2) renderer, so:
   without gzip support and failed transfers use the ordinary files. Both
   paths share the same cache key. Run `node tools/web/test_boot_delivery.mjs`
   to check decoding, repeat loads and fallback without building the game.
+- A browser with no service workers, such as Instagram's on iOS, unpacks the core pack's
+  `.gz.bin` in the page instead (`unpackHere` in `shell.html`): 35 MB rather than 62.
+  If that fails, the engine's loader retries with the ordinary file. Nothing is kept
+  for the next visit beyond the HTTP cache.
 - After a deploy, a returning player downloads only the changed parts of the core
   pack. `hash_names.py` cuts each core pack where its files start: a file of 32 KB or
   more is a part of its own, small neighbours share one. The `.gz.bin` stays an
