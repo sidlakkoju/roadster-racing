@@ -5,6 +5,7 @@
     build_desktop.py --library <target>   only compile it for one of TARGETS
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -45,6 +46,28 @@ def run(*args, cwd=ROOT, **kwargs):
     subprocess.run(args, cwd=cwd, check=True, **kwargs)
 
 
+def player_api(sim):
+    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version=1"], cwd=sim))
+    package = next(p for p in metadata["packages"] if p["name"] == "gdextension-api")
+    source = Path(package["manifest_path"]).parent / "src/4.7/extension_api.json"
+    api = json.loads(source.read_bytes())
+    classes = {
+        "AudioEffect", "AudioEffectInstance", "AudioServer", "AudioStream", "AudioStreamPlayback",
+        "ClassDB", "Engine", "FileAccess", "MainLoop", "Node", "OS", "Object", "PackedScene",
+        "RefCounted", "Resource", "ResourceLoader", "ResourceSaver", "SceneTree", "Script",
+        "ScriptExtension", "ScriptLanguage", "ScriptLanguageExtension", "Time",
+    }
+    for cls in api["classes"]:
+        if cls["name"] not in classes:
+            cls.pop("methods", None)
+            cls.pop("properties", None)
+    data = json.dumps(api, ensure_ascii=False).encode()
+    path = BUILD / f"player-api-{hashlib.sha256(data).hexdigest()[:16]}.json"
+    BUILD.mkdir(exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
 def library(target):
     """Compile the simulation for one target and leave it in LIBS/<target>."""
     sim = ROOT / "sim"
@@ -57,6 +80,9 @@ def library(target):
         run("rustup", "target", "add", target)
         cargo += ["--target", target]
         built = sim / "target" / target / "release" / LIB
+    elif not MAC:
+        env["GDRUST_GODOT_API_JSON"] = str(player_api(sim))
+        cargo += ["--no-default-features", "--features", "player-api"]
     run(*cargo, cwd=sim, env=env)
     dest = LIBS / target / LIB
     dest.parent.mkdir(parents=True, exist_ok=True)

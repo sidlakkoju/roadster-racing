@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["godot/api-4-7"]
+player-api = ["godot/api-custom-json"]
+
 [dependencies]
 racer_core = { path = "../core" }
 racer_tune = { path = "../tune" }
@@ -18,12 +22,12 @@ godot-core = { version = "=0.5.6", default-features = false }
 # The audio streams are mixed on Godot's audio thread natively; the web build is
 # single-threaded, where gdext forbids experimental-threads.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+godot = { version = "0.5.6", features = ["experimental-threads"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 # The 4.8 WebGL template omits RenderingDevice methods. Resolve only the
 # methods the single-threaded web extension uses instead of binding all at boot.
-godot = { version = "0.5.6", features = ["api-4-7", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
+godot = { version = "0.5.6", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
 
 [target.'cfg(not(any(target_os = "ios", target_family = "wasm")))'.dependencies]
 flacenc = { version = "0.5", default-features = false }

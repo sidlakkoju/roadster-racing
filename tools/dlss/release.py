@@ -21,6 +21,10 @@ LICENSE = OUTPUT / "NVIDIA-RTX-SDK-LICENSE.txt"
 ENGINE = "https://github.com/sidlakkoju/godot-dlss.git"
 TAG = "4.8-dlss.8"
 COMMIT = "e03ca24eb8a1cf568d37ec0de6373af4de9db0e9"
+PLAYER_MODULES = (
+    "astcenc", "bcdec", "freetype", "gdscript", "glslang", "jolt_physics", "mbedtls",
+    "meshoptimizer", "noise", "text_server_adv", "webp", "webrtc", "websocket",
+)
 
 
 def checkout(engine):
@@ -53,6 +57,9 @@ def build():
     platform = "windows" if WINDOWS else "linuxbsd"
     settings = (["use_mingw=no", "use_static_cpp=yes", "debug_crt=no", "d3d12=no"]
                 if WINDOWS else ["use_llvm=yes", "linker=lld", "wayland=yes", "accesskit=no"])
+    settings += ["modules_enabled_by_default=no", "disable_xr=yes", "disable_navigation_2d=yes",
+                 "disable_navigation_3d=yes", "disable_physics_2d=yes", "graphite=no"]
+    settings += [f"module_{name}_enabled=yes" for name in PLAYER_MODULES]
     # Reuses every object whose sources, flags and compiler are unchanged. Give it a
     # folder of its own: past the limit (in GiB), Godot deletes the oldest files in it.
     objects = os.environ.get("PHONE_RACER_DLSS_OBJECTS")
