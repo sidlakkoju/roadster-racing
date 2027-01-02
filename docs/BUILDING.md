@@ -128,7 +128,7 @@ To package the game for the computer you're on, from a clean checkout:
 python3 tools/build_desktop.py
 ```
 
-You need Python 3.10+, Rust, `zstd`, Godot 4.8 and its export templates, and on a Mac also Xcode and `rustup`. The ZIP lands in `build/`. Set `GODOT_CUSTOM_TEMPLATE` to use a custom player, in a folder with only that player and its runtime files.
+You need Python 3.10+, Rust, `zstd`, Godot 4.8 and its export templates, and on a Mac also Xcode and `rustup`. The ZIP lands in `build/`. Set `GODOT_CUSTOM_TEMPLATE` to use a custom player, in a folder with only that player and its runtime files. On a Mac also set `GODOT` to the editor from the same Godot build, or the player can't find the [shaders](#metal-shaders-in-the-mac-app) it compiled. The published downloads use [our own build of Godot](../tools/dlss/README.md#building-a-release-template).
 
 The exporter imports a fresh copy in `build/desktop-game/` and runs `tools/web/bake_start.gd` there. The pack includes the stock circuit's elevation and terrain, plus collision hulls and shadow meshes for the native car models. Drawn tracks and hulls with modified geometry still build at runtime. Running from source needs no bake.
 
@@ -140,7 +140,7 @@ Without precompiled shaders, the first launch on a Mac compiles thousands of the
 2. The export compiles them for macOS 14 and later.
 3. `tools/web/reblock_pack.py --shaders` drops the source text stored beside each library.
 4. The compiled shaders are kept in `build/mac-shaders/`, and in CI's cache. A later build reuses them while everything they depend on is the same: Godot, the Metal compiler and SDK, the build scripts, every game file that isn't a script, and the list of materials from step 1. `shader_key()` in `tools/build_desktop.py` has the details.
-5. Every build, including one that reuses them, fails if the pack has an uncompiled shader, or lacks one that Godot created in step 1.
+5. Every build, including one that reuses them, fails if the pack has an uncompiled shader, or lacks one that Godot created in step 1. It also fails if the player isn't from the same Godot build as the editor.
 
 Build machines can't draw the game, so also play the packaged game once on a real Mac after changing materials. This fails if it had to compile a shader:
 

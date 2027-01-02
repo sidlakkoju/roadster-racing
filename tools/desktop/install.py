@@ -1,8 +1,10 @@
-"""Install the pinned editor and just this runner's release template for CI."""
+"""Install the pinned editor and just this runner's release template for CI.
+
+A Mac uses the editor and template that tools/dlss/release.py builds instead.
+"""
 import hashlib
 import os
 from pathlib import Path
-import platform
 import subprocess
 import sys
 from zipfile import ZipFile
@@ -17,13 +19,10 @@ URL = f"https://github.com/godotengine/godot/releases/download/{TAG}/Godot_v{TAG
 EDITORS = {
     "linux": ("linux.x86_64", "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"),
     "win32": ("win64.exe", "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001"),
-    "darwin-arm64": ("macos.arm64", "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a"),
-    "darwin-x86_64": ("macos.x86_64", "257f25b6b488a922db01ada7bb417284d77b8655cde27bb7f52a2835db39fdde"),
 }
 TEMPLATES = {
     "linux": ("linux_release.x86_64", "b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535"),
     "win32": ("windows_release_x86_64.exe", "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"),
-    "darwin": ("macos.zip", "f96640cbbf5c126cd32f021459a08635e184aa04a7d98aabf10cbaec97946197"),
 }
 
 
@@ -35,22 +34,15 @@ def verify(path, expected):
 def install():
     dest = Path(os.environ["RUNNER_TEMP"]) / "godot"
     dest.mkdir(exist_ok=True)
-    # Only the editor is host-specific. The macOS export template is universal.
-    host = f"darwin-{platform.machine()}" if sys.platform == "darwin" else sys.platform
-    name, digest = EDITORS[host]
+    name, digest = EDITORS[sys.platform]
     archive = dest / "editor.zip"
     subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", archive, URL + name + ".zip"], check=True)
     verify(archive, digest)
-    if sys.platform == "darwin":
-        subprocess.run(["ditto", "-xk", archive, dest], check=True)
-        editor = dest / "Godot.app/Contents/MacOS/Godot"
-        data = Path.home() / "Library/Application Support/Godot"
-    else:
-        with ZipFile(archive) as z:
-            z.extractall(dest)
-        editor = dest / f"Godot_v{TAG}_{name}"
-        editor.chmod(0o755)
-        data = Path(os.environ["APPDATA"]) / "Godot" if sys.platform == "win32" else Path.home() / ".local/share/godot"
+    with ZipFile(archive) as z:
+        z.extractall(dest)
+    editor = dest / f"Godot_v{TAG}_{name}"
+    editor.chmod(0o755)
+    data = Path(os.environ["APPDATA"]) / "Godot" if sys.platform == "win32" else Path.home() / ".local/share/godot"
     subprocess.run([editor, "--version"], check=True)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
         print(f"GODOT={editor}", file=env)

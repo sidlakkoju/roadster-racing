@@ -10,7 +10,9 @@ renderer. If a dispatch fails, the next frame uses FSR 2.
 The engine is [godot-dlss](https://github.com/sidlakkoju/godot-dlss), our public
 fork of Godot 4.8 stable. Its README covers how the integration behaves and its
 limits. `release.py` pins the release and commit we build. The project turns DLSS
-on with `rendering/dlss/enabled` in `game/project.godot`.
+on with `rendering/dlss/enabled` in `game/project.godot`. The Mac download comes from
+the same commit without DLSS, and the [web version](../web/README.md#the-web-engine)
+pins its own release of the fork.
 
 ## Changing the engine
 
@@ -21,23 +23,34 @@ Change the fork, not this repo:
 3. Set `TAG` and `COMMIT` in `release.py`, then run the checks under
    [Verify](#verify).
 
+The next Mac build then compiles every Metal shader again, which takes about an
+hour, because their names include the engine's commit.
+
 To try a local change first, point `ENGINE` at your clone and `TAG` and `COMMIT` at
 a tag in it.
 
 ## Building a release template
 
 Use Python 3.13, SCons 4.11.1, zstandard 0.26.0 and Git. Use MSVC x64 with
-the Windows SDK on Windows, or Clang, LLD and Godot's X11 and Wayland build
-dependencies on Linux. Review the [NVIDIA SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)
+the Windows SDK on Windows, Clang, LLD and Godot's X11 and Wayland build
+dependencies on Linux, or Xcode on an Apple silicon Mac. Review the [NVIDIA SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)
 before downloading or distributing the runtime.
 
-Run `python tools/dlss/release.py` from the repo root. Set
-`GODOT_CUSTOM_TEMPLATE` to the printed path when running
-`python tools/build_desktop.py`. The packager includes the release runtime
-and its license alongside the executable. CI caches all three files together.
+Run `python tools/dlss/release.py` from the repo root. Set the variables it
+prints when running `python tools/build_desktop.py`. On Linux and Windows the
+packager includes the release runtime and its license alongside the executable.
+CI caches the finished files together.
 Set `PHONE_RACER_DLSS_OBJECTS` to a directory to keep the compiled objects there.
 CI does, so a new engine release recompiles only the files it affects.
 The engine and the SDK stay in `build/dlss-source`.
+
+On a Mac it builds a universal template, `macos.zip`, and the editor from the
+same commit. The export needs that editor: Godot puts its commit in the name of
+each Metal shader it compiles, so the player wouldn't find shaders from any
+other build, and the first launch would compile them all again without an error.
+`build_desktop.py` stops if the two differ. The template links the same
+MoltenVK, ANGLE and AccessKit releases as Godot's official one, pinned by
+SHA-256 in `release.py`. Intel Macs draw with MoltenVK.
 
 ## Linux comparison and 2× Frame Generation experiment
 
