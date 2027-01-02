@@ -11,6 +11,7 @@ static var _touch := -1
 static var _ready_sent := false
 static var _busy := false
 static var _on_hidden: JavaScriptObject
+static var _on_race: JavaScriptObject
 static var _busy_stage := ""
 static var _busy_fraction := -1.0
 static var _counted := {}
@@ -49,6 +50,32 @@ static func count(event: String) -> void:
 		return
 	_counted[event] = true
 	JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.count && window.phoneRacer.count(%s)" % JSON.stringify(event), true)
+
+
+## Tells the page a mode began: it takes down its loading screen if it was waiting for a
+## race, and counts "<mode>-start".
+static func mode_started(mode: String) -> void:
+	if active():
+		JavaScriptBridge.eval("window.phoneRacer && window.phoneRacer.modeStarted && window.phoneRacer.modeStarted(%s)" % JSON.stringify(mode), true)
+
+
+## Lets the page start a race itself (phoneRacer.startRace), so a first visit on a phone
+## goes from loading to the grid without the menu. Call before ready().
+static func on_race(start: Callable) -> void:
+	if not active():
+		return
+	var page := JavaScriptBridge.get_interface("phoneRacer")
+	if page == null:
+		return
+	_on_race = JavaScriptBridge.create_callback(func(_args: Array) -> void: start.call_deferred())
+	page.startRace = _on_race
+
+
+## True while the page draws the game turned a quarter, because the phone is upright and its
+## browser may never rotate (Instagram's doesn't). The top of the picture is at the
+## phone's right edge.
+static func sideways() -> bool:
+	return active() and _bind() and bool(_page.sideways)
 
 
 ## Whether the player is at this page rather than another window. True when the page can't say.

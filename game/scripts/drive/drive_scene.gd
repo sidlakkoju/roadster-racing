@@ -383,6 +383,7 @@ func _ready() -> void:
 	if race.settings.metal_rays and OS.get_environment("PHONE_RACER_BENCH") != "res://tools/rain/rain.gd":
 		set_metal_rays(true)
 	_build_menu()
+	WebPage.on_race(quick_race)
 	if _wants_menu():
 		menu.open(menu_screen)
 		if start_after != "":
@@ -1139,8 +1140,18 @@ func _wants_menu() -> bool:
 	return get_tree().current_scene == self
 
 
+## Straight from the menu to a race, for the page (WebPage.on_race).
+func quick_race() -> void:
+	if not menu.active:
+		return
+	if not "race" in menu.modes():
+		menu.set_value("track", "circuit")
+	menu.set_value("mode", "race")
+	menu.start()
+
+
 func start_mode(mode: String, track_id: String) -> void:
-	WebPage.count(mode + "-start")
+	WebPage.mode_started(mode)
 	if drawn_track_id() != "":
 		UserTracks.mark_raced(drawn_track_id())
 	last_lap = -1.0

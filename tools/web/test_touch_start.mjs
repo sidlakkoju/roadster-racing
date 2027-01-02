@@ -50,10 +50,15 @@ async function launch(guard, early) {
 	});
 	await page.goto(`${site}/?touch=1&pack=mobile&${early ? 'packs=hold&' : ''}GFX_GUARD=${guard}`);
 	// Simulate an available sensor. Permission handling needs a real phone.
-	await page.evaluate(() => { window.phoneRacer.tilt.ok = true; });
-	if (early) await page.locator('#loading #go').tap();
+	if (early) {
+		await page.evaluate(() => { window.phoneRacer.tilt.ok = true; });
+		await page.locator('#tilt').tap();
+	}
 	await page.waitForFunction(() => window.phoneRacer.gameReady, null, { timeout: 120000 });
-	if (!early) await page.locator('#ready #go').tap();
+	if (!early) {
+		await page.locator('#ready #go').tap();
+		await page.evaluate(() => { window.phoneRacer.tilt.ok = true; });
+	}
 	// Both Track buttons must work even during the first background warm-up.
 	if (early) await page.touchscreen.tap(441, 30);
 	else await page.touchscreen.tap(760, 300);

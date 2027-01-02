@@ -50,11 +50,22 @@ static func load_settings(start_menu := false) -> RaceSettings:
 	if start_menu and roundi(s.car) != CarCatalog.LINEUP[0]:
 		s = s.duplicate(true)
 		s.select_car(CarCatalog.LINEUP[0])
+	if WebPage.active() and saved == SETTINGS_PATH:
+		s = first_visit(s)
 	# The web boot scene reads this before building the track. Request the
 	# right panorama then, so Rain doesn't first compile the Sunny shaders.
 	if Graphics.env("RAIN") == "1":
 		s = s.duplicate()
 		s.lighting = Lighting.PRESETS.find("res://env/sky/rain.tres")
+	return s
+
+
+## What a web visitor who has saved nothing starts with. race.tres is the owner's: free
+## drive, and the fastest AI. A newcomer gets a race they can win.
+static func first_visit(shipped: RaceSettings) -> RaceSettings:
+	var s: RaceSettings = shipped.duplicate()
+	s.mode = "race"
+	s.ai_level = 1.0
 	return s
 
 
