@@ -609,10 +609,15 @@ window.phoneRacer = {
 (function () {
 	const pr = window.phoneRacer;
 	pr.count = function () {};
+	// The experiments this visitor is in, {name: 'a' or 'b'}: sidlakkoju.github.io's
+	// ANALYTICS.md says what each tries. ?exp=start-b shows one without counting.
+	pr.variants = {};
 	const params = new URLSearchParams(location.search);
-	let skip = params.get('nogc') === '1';
+	const forced = params.get('exp');
+	pr.quickStart = () => forced === 'start-b';
+	let skip = params.get('nogc') === '1' || !!forced;
 	try {
-		if (skip) localStorage.setItem('skipgc', 't');
+		if (params.get('nogc') === '1') localStorage.setItem('skipgc', 't');
 		skip = skip || localStorage.getItem('skipgc') === 't';
 	} catch (_) { /* Storage is blocked, so nobody opted out here. */ }
 	const automated = navigator.webdriver || /headless|lighthouse|playwright|puppeteer|selenium|phantomjs|electron|bot\b|crawler|spider/i.test(navigator.userAgent);
@@ -644,6 +649,44 @@ window.phoneRacer = {
 		send({ p: event, t: event, e: '1' });
 	};
 	if (pr.inApp) pr.count('inapp-browser');
+	// The landing page's experiment, for a visitor who came from there in this tab.
+	try {
+		const hero = sessionStorage.getItem('rr-exp-hero');
+		if (hero === 'a' || hero === 'b') pr.variants.hero = hero;
+	} catch (_) { /* Storage is blocked, so this visitor is in no experiment. */ }
+	// Whether a first visit starts with a race (b) or the menu (a). Asked once the game has
+	// loaded, where the two part. Nobody is asked again after they have played.
+	pr.quickStart = function () {
+		try {
+			let variant = localStorage.getItem('rr-exp-start');
+			if (variant === 'done') return false;
+			if (variant !== 'a' && variant !== 'b') {
+				variant = Math.random() < 0.5 ? 'a' : 'b';
+				localStorage.setItem('rr-exp-start', variant);
+			}
+			pr.variants.start = variant;
+		} catch (_) { return false; }
+		pr.count('exp-start-' + pr.variants.start);
+		return pr.variants.start === 'b';
+	};
+	// Every experiment is judged by the same event: still driving 15 s after a mode began.
+	// A race the page started itself makes race-start come easier, so that can't decide.
+	pr.played = function (mode) {
+		if (pr.variants.start) try { localStorage.setItem('rr-exp-start', 'done'); } catch (_) { /* as above */ }
+		const each = (what) => { for (const name in pr.variants) pr.count('exp-' + name + '-' + pr.variants[name] + '-' + what); };
+		if (mode === 'race') each('race');
+		if (pr.driving) return;
+		pr.driving = true;
+		const began = performance.now();
+		const inputs = ['keydown', 'touchstart', 'touchmove'];
+		const still = () => {
+			if (performance.now() - began < 15000) return;
+			for (const input of inputs) removeEventListener(input, still, true);
+			pr.count('driving-15s');
+			each('drove');
+		};
+		for (const input of inputs) addEventListener(input, still, { capture: true, passive: true });
+	};
 	addEventListener('pagehide', () => {
 		if (!pr.gameReady) pr.count(pr.engineUp ? 'quit-building' : 'quit-downloading');
 		while (queue.length) post();
@@ -876,27 +919,32 @@ const engine = new Engine(GODOT_CONFIG);
 		else pr.onGameReady = function () { pr.gameReady = true; showGame(); };
 	}
 
-	// In another app's browser the game goes straight to a race: the loading screen stays
-	// until the cars are on the grid. Elsewhere a tap asks for tilt and opens the menu.
-	let racing = false;
+	// In another app's browser, or with variant b of the start experiment, the game goes
+	// straight to a race: the loading screen stays until the cars are on the grid. Otherwise
+	// the menu opens. Outside other apps a phone asks for tilt with a tap first.
+	let racing = false, raceNext = false;
 
 	function showGame() {
 		performance.mark('phone-racer-menu');
 		pr.count('play-online-start');
-		if (pr.inApp && pr.startRace) {
-			racing = true;
-			offer(false);
-			stage.textContent = 'To the grid';
-			amount.textContent = '';
-			progress(bar, -1);
-			pr.startRace();
-			return;
-		}
+		const race = pr.startRace && (pr.inApp || pr.quickStart());
+		if (race && (pr.inApp || !pr.touch || asked)) { toGrid(); return; }
+		raceNext = race;
 		showPage();
 		if (!pr.touch) { canvas.focus(); return; }
 		if (asked) return;
 		ready.appendChild(homeHint);
 		ready.hidden = false;
+	}
+
+	function toGrid() {
+		racing = true;
+		offer(false);
+		loading.hidden = false;
+		stage.textContent = 'To the grid';
+		amount.textContent = '';
+		progress(bar, -1);
+		pr.startRace();
 	}
 
 	function showPage() {
@@ -905,10 +953,11 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	// The game began a mode (web_page.gd). A race the page started itself counts from the
-	// first touch, so that race-start means somebody is driving.
+	// first touch or key, so that race-start means somebody is driving.
 	pr.modeStarted = function (mode) {
 		const count = () => {
 			pr.count(mode + '-start');
+			if (pr.played) pr.played(mode);
 			if (!pr.touch) return;
 			if (pr.sideways) pr.count('sideways-play');
 			pr.count(pr.tilt.ok ? 'steer-tilt' : 'steer-thumbs');
@@ -917,7 +966,8 @@ const engine = new Engine(GODOT_CONFIG);
 		racing = false;
 		showPage();
 		performance.mark('phone-racer-race');
-		canvas.addEventListener('touchstart', count, { once: true, passive: true });
+		if (!pr.touch) canvas.focus();
+		for (const input of ['touchstart', 'keydown']) canvas.addEventListener(input, count, { once: true, passive: true });
 	};
 
 	// Tilt is how a phone steers, and asking early saves the tap at the end. In another app's
@@ -963,6 +1013,7 @@ const engine = new Engine(GODOT_CONFIG);
 		askTilt();
 		fillScreen();
 		ready.hidden = true;
+		if (raceNext) toGrid();
 	}, { once: true });
 
 	// The busy card (web_page.gd busy()): over the game's own card when it gives its
