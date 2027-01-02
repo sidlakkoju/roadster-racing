@@ -319,7 +319,8 @@ node test_touch_start.mjs http://localhost:8060
 
 `test_inapp.mjs` opens the game as Instagram's iPhone browser does, upright and with a motion
 prompt nobody answers, and checks that it reaches a race and drives without a tap on
-anything. CI runs it in software.
+anything. CI has no GPU and only checks as far as asking for the race (`software`), so run
+the whole test yourself after changing the page, the menu or the touch controls.
 
 ```bash
 node tools/web/test_inapp.mjs http://localhost:8060

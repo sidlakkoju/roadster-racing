@@ -1,6 +1,8 @@
 // A first visit in Instagram's iPhone browser, which never turns to landscape and may never
 // answer the motion prompt: from loading to driving without a tap on anything.
 // node tools/web/test_inapp.mjs [http://localhost:8060] [software]
+// "software" is for CI, which has no GPU: compiling the race's shaders takes minutes there,
+// so it stops once the page has loaded and asked for the race.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
@@ -36,7 +38,8 @@ try {
 		await page.goto(site + '/?touch=1');
 		assert.equal(await page.locator('#inapp').isVisible(), true, 'the hint to open a real browser');
 		assert.equal(await page.locator('#homehint').isVisible(), false, 'no Add to Home Screen in an app');
-		await page.waitForFunction(() => performance.getEntriesByName('phone-racer-race').length > 0, null, { timeout: software ? 240000 : 60000 });
+		const reached = software ? 'phone-racer-menu' : 'phone-racer-race';
+		await page.waitForFunction((mark) => performance.getEntriesByName(mark).length > 0, reached, { timeout: software ? 180000 : 60000 });
 		assert.equal(await page.evaluate(() => 'serviceWorker' in navigator), false);
 		const seen = await page.evaluate(() => {
 			const canvas = document.getElementById('canvas');
@@ -47,7 +50,13 @@ try {
 				rotate: getComputedStyle(document.getElementById('rotate')).display, started: window.events.includes('race-start'),
 			};
 		});
-		assert.deepEqual(seen, { sideways: true, wide: true, box: [0, 0, width, height], covered: [], rotate: 'none', started: false });
+		// The loading screen stays up until the grid, and never gives way to "Tap to drive".
+		assert.deepEqual(seen, { sideways: true, wide: true, box: [0, 0, width, height], covered: software ? ['loading'] : [], rotate: 'none', started: false });
+		if (software) {
+			assert.deepEqual(requests, [], 'a local visit is never counted');
+			console.log('PASS  Instagram on an upright iPhone loaded and asked for a race without a tap');
+			return;
+		}
 		// Hold the throttle: the right of the turned picture is the bottom of the page.
 		const cdp = await page.context().newCDPSession(page);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: width * 0.5, y: height * 0.85, id: 1 }] });
