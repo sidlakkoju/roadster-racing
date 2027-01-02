@@ -10,6 +10,16 @@
 <meta name="apple-mobile-web-app-title" content="Roadster Racing">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="description" content="Play Roadster Racing, a browser racing simulator with keyboard, touch and tilt controls. Pair Roadster Racing Controller to steer with your iPhone.">
+<link rel="canonical" href="https://sidlakkoju.github.io/roadster-racing/play/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Play Roadster Racing in your browser">
+<meta property="og:description" content="Free, with nothing to install. Race a Tesla Roadster against AI drivers on your phone or computer.">
+<meta property="og:url" content="https://sidlakkoju.github.io/roadster-racing/play/">
+<meta property="og:image" content="https://sidlakkoju.github.io/roadster-racing/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The silver Tesla Roadster on the pit straight at sunset">
+<meta name="twitter:card" content="summary_large_image">
 <title>Play Roadster Racing</title>
 <script>
 // The engine renames the page after the project when it starts. Keep the name above:
@@ -73,11 +83,16 @@ body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit
 .go:active { transform: translateY(3px); box-shadow: 0 3px 0 #3a3a3a; }
 #notice { color: var(--text); font: 500 14px/1.5 "Inter Tight", system-ui, sans-serif; white-space: pre-line; }
 #notice .label { color: var(--red); margin-bottom: 8px; }
-#notilt-why { color: var(--text); font: 500 14px/1.5 "Inter Tight", system-ui, sans-serif; margin: 8px 0 0; }
+/* A phone held upright, whose browser may never rotate (Instagram's doesn't): the game is
+   drawn turned a quarter, its top at the phone's right edge. --w and --h are the page's size. */
+#frame { display: contents; }
+body.sideways #canvas, body.sideways #frame { inset: auto; left: 0; top: 0; transform-origin: 0 0; transform: translateX(var(--w)) rotate(90deg); }
+body.sideways #frame { display: block; position: fixed; z-index: 2; width: var(--h); height: var(--w); pointer-events: none; }
 #rotate { z-index: 3; display: none; }
 .phone { width: 44px; height: 76px; border: 3px solid var(--text); border-radius: 10px; animation: turn 2.4s ease-in-out infinite; }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) { body.touch.started #rotate { display: flex; } }
+@media (orientation: portrait) { body.touch.started:not(.sideways) #rotate { display: flex; } }
+body:not(.sideways) .only-sideways, body:not(.inapp) .only-inapp, body.inapp .not-inapp { display: none; }
 /* Over the game's build card while the game can't draw (a new scene entering the tree):
    the bar's transform animation runs on the compositor, so it keeps moving. --u is
    CSS pixels per unit of the game's interface. */
@@ -96,28 +111,25 @@ body:not(.touch) .only-touch { display: none; }
 body.touch .only-desk { display: none; }
 #failed .go { margin-top: -6px; }
 /* iPhone Safari can't show a page full screen; one opened from the home screen can. */
-#homehint {
+#homehint, #inapp {
 	display: flex; align-items: center; gap: 10px; max-width: 100%; box-sizing: border-box; padding: 5px 5px 5px 14px;
 	border-radius: 999px; background: var(--glass); border: 1px solid var(--hairline);
 	font: 500 13px/1.3 "Inter Tight", system-ui, sans-serif; color: var(--muted); text-align: left;
 }
-#homehint[hidden] { display: none; }
-#homehint b { color: var(--text); font-weight: 600; white-space: nowrap; }
+#homehint[hidden], #inapp[hidden] { display: none; }
+#homehint b, #inapp b { color: var(--text); font-weight: 600; white-space: nowrap; }
 #homehint svg { width: 13px; height: 16px; vertical-align: -3px; margin: 0 1px; }
-#homehint button {
+#homehint button, #inapp button {
 	flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
 	background: rgba(255, 255, 255, 0.08); color: var(--text); font: 500 18px/28px "Inter Tight", system-ui, sans-serif;
 }
 /* Room for it on a phone held sideways: the car goes, and on the shortest screens the controls. */
 @media (max-height: 500px) { body.homehint .car { display: none; } body.homehint #loading, body.homehint #ready { gap: 18px; } }
 @media (max-height: 340px) { body.homehint #loading .hints { display: none; } }
-/* Once the engine can unlock audio, allow the motion prompt during the build. */
-#loading.enabling .hints, #loading.enabling .car { display: none; }
-@media (max-height: 500px) {
-	#loading.enabling { gap: 14px; }
-	#loading.enabling .card { padding: 12px 20px; }
-}
-@media (max-height: 340px) { #loading.enabling .title { display: none; } }
+/* Short screens: the tilt offer and the in-app hint need the car's and the title's room. */
+@media (max-height: 500px) { #loading.offering { gap: 12px; } #loading.offering .card { padding: 12px 20px; } #loading.offering .car { display: none; } }
+@media (max-height: 400px) { #loading.offering .title { display: none; } }
+#loading .go { font-size: 14px; padding: 12px 20px; }
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -132,15 +144,22 @@ $GODOT_HEAD_INCLUDE
 		<div class="row"><p class="label" id="stage">Loading</p><p class="label" id="amount"></p></div>
 		<div class="bar busy" id="bar"><div></div></div>
 	</div>
+	<button class="go quiet" id="tilt" type="button" hidden>Enable tilt steering</button>
 	<dl class="hints only-desk">
 		<dt>WASD / ARROWS</dt><dd>Drive</dd>
 		<dt>C &nbsp; Q &nbsp; P</dt><dd>Camera, look back, pause</dd>
 		<dt>IPHONE</dt><dd>Pair Roadster Racing Controller from the menu to steer with your iPhone</dd>
 	</dl>
 	<dl class="hints only-touch">
-		<dt>TILT</dt><dd>Steer like a wheel, held sideways</dd>
+		<dt class="only-sideways only-inapp">TURN</dt><dd class="only-sideways only-inapp">Hold your phone sideways</dd>
+		<dt class="not-inapp">TILT</dt><dd class="not-inapp">Steer like a wheel, held sideways</dd>
 		<dt>RIGHT / LEFT</dt><dd>Hold the right side for throttle, the left to brake</dd>
+		<dt class="only-inapp">STEER</dt><dd class="only-inapp" id="steer-hint">Slide that thumb left or right</dd>
 	</dl>
+	<div id="inapp" hidden>
+		<span id="inapp-text"></span>
+		<button type="button" id="inapp-close" aria-label="Dismiss">&times;</button>
+	</div>
 	<div id="homehint" hidden>
 		<span>For full screen, tap <b>Share <svg viewBox="0 0 13 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 1v9M3 4.2 6.5.9 10 4.2M4.2 6.5H1.6v8.6h9.8V6.5H8.8"/></svg></b> then <b>Add to Home Screen</b></span>
 		<button type="button" id="homehint-close" aria-label="Dismiss">&times;</button>
@@ -154,19 +173,13 @@ $GODOT_HEAD_INCLUDE
 	<p class="label">Steering uses your phone's motion sensor</p>
 </div>
 
-<div id="notilt" class="overlay" hidden>
-	<p class="title">Roadster Racing</p>
-	<div class="card"><p class="label">No steering</p><p id="notilt-why"></p></div>
-	<button class="go quiet" id="notilt-go" type="button">Drive anyway</button>
-</div>
-
 <div id="failed" class="overlay" hidden>
 	<p class="title">Roadster Racing</p>
 	<div class="card" id="notice"></div>
 	<button class="go" id="reload" type="button" hidden>Reload</button>
 </div>
 
-<div id="busy" hidden><p class="label" id="busy-stage"></p><p id="busy-title"></p><div class="bar busy"><div></div></div></div>
+<div id="frame"><div id="busy" hidden><p class="label" id="busy-stage"></p><p id="busy-title"></p><div class="bar busy"><div></div></div></div></div>
 
 <div id="rotate" class="overlay">
 	<div class="phone"></div>
@@ -185,7 +198,49 @@ window.phoneRacer = {
 	const touch = new URLSearchParams(location.search).get('touch');
 	const isTouch = touch !== null ? touch === '1' : matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
 	if (isTouch) document.body.classList.add('touch');
-	window.phoneRacer.touch = isTouch;
+	const pr = window.phoneRacer;
+	pr.touch = isTouch;
+
+	// A browser inside another app. iOS ones leave "Safari" out of their name, and so does
+	// a page on the home screen, which is not one.
+	const ua = navigator.userAgent;
+	pr.inApp = /Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Snapchat|YouTube|\bLine\/|; wv\)/i.test(ua)
+		|| (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua) && navigator.standalone !== true);
+	pr.inApp = pr.inApp && isTouch;
+	document.body.classList.toggle('inapp', pr.inApp);
+
+	// Landscape in a portrait page: the engine is told the page is as wide as it is high,
+	// touches are turned to match, and CSS turns the picture (body.sideways). When the
+	// browser does rotate, the page is wide and all of this stands aside.
+	pr.sideways = false;
+	const size = (name) => {
+		const own = Object.getOwnPropertyDescriptor(window, name) || Object.getOwnPropertyDescriptor(Window.prototype, name);
+		return own && own.get ? () => own.get.call(window) : null;
+	};
+	const realWidth = size('innerWidth'), realHeight = size('innerHeight');
+	function turn() {
+		// A keyboard on screen can leave an upright page wider than it is high.
+		if (/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) return;
+		pr.sideways = realWidth() < realHeight();
+		document.body.classList.toggle('sideways', pr.sideways);
+		document.body.style.setProperty('--w', realWidth() + 'px');
+		document.body.style.setProperty('--h', realHeight() + 'px');
+	}
+	if (isTouch && realWidth && realHeight) {
+		try {
+			const canvas = document.getElementById('canvas');
+			const across = Object.getOwnPropertyDescriptor(Touch.prototype, 'clientX').get;
+			const down = Object.getOwnPropertyDescriptor(Touch.prototype, 'clientY').get;
+			const rect = canvas.getBoundingClientRect.bind(canvas);
+			Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => pr.sideways ? realHeight() : realWidth() });
+			Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => pr.sideways ? realWidth() : realHeight() });
+			Object.defineProperty(Touch.prototype, 'clientX', { configurable: true, get() { return pr.sideways ? down.call(this) : across.call(this); } });
+			Object.defineProperty(Touch.prototype, 'clientY', { configurable: true, get() { return pr.sideways ? realWidth() - across.call(this) : down.call(this); } });
+			canvas.getBoundingClientRect = () => pr.sideways ? new DOMRect(0, 0, realHeight(), realWidth()) : rect();
+			turn();
+			window.addEventListener('resize', turn, true);
+		} catch (e) { /* #rotate asks for a turned phone instead */ }
+	}
 
 	// Keep the AudioContexts the engine makes. The engine starts its sound from taps
 	// and keys on the canvas, but "Tap to drive" is the page's, and iOS Safari only
@@ -234,21 +289,31 @@ window.phoneRacer = {
 		tilt.x = Math.cos(b) * Math.sin(g);
 		tilt.y = -Math.sin(b);
 		tilt.z = -Math.cos(b) * Math.cos(g);
-		tilt.ok = true;
-	}
-	window.phoneRacer.listenForTilt = function () {
-		const ask = window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission;
-		const listen = () => window.addEventListener('deviceorientation', onOrientation);
-		if (typeof ask === 'function') {
-			return DeviceOrientationEvent.requestPermission().then((state) => {
-				if (state !== 'granted') return 'denied';
-				listen();
-				return 'granted';
-			}, () => 'denied');
+		if (!tilt.ok) {
+			tilt.ok = true;
+			if (pr.onTilt) pr.onTilt();
 		}
-		listen();
-		return Promise.resolve('granted');
+	}
+	// Resolves to how it went: granted, denied, silent (no readings) or timeout (nobody
+	// answered: Instagram's browser may never ask). It never rejects and nothing waits for
+	// it: without tilt the game steers by the thumbs (touch_controls.gd).
+	pr.listenForTilt = function () {
+		const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+		const listen = () => {
+			window.removeEventListener('deviceorientation', onOrientation);
+			window.addEventListener('deviceorientation', onOrientation);
+			return wait(1500).then(() => tilt.ok ? 'granted' : 'silent');
+		};
+		try {
+			if (typeof DeviceOrientationEvent.requestPermission !== 'function') return listen();
+			const asked = DeviceOrientationEvent.requestPermission().then((state) => state === 'granted' ? listen() : 'denied', () => 'denied');
+			return Promise.race([asked, wait(8000).then(() => 'timeout')]);
+		} catch (e) {
+			return Promise.resolve('silent');
+		}
 	};
+	// Android needs no permission, so tilt just works. iOS stays silent until it is given.
+	if (isTouch) window.addEventListener('deviceorientation', onOrientation);
 }());
 </script>
 <script>
@@ -536,21 +601,36 @@ window.phoneRacer = {
 </script>
 <script src="config.js"></script>
 <script>
-// Counts visits and events with GoatCounter (events: tools/web/README.md). It uses no cookies
-// and stores nothing. Only the published page counts, so local builds and CI don't, nor do
-// automated browsers, visitors who send Do Not Track, or browsers that opted out at
-// sidlakkoju.github.io/#toggle-goatcounter.
+// Counts visits and events with GoatCounter (events: tools/web/README.md), without cookies.
+// Only the published page counts, so local builds and CI don't, nor do automated browsers,
+// visitors who send Do Not Track, or browsers that opted out with ?nogc=1 or at
+// sidlakkoju.github.io/#toggle-goatcounter. Keep the rules the same as the site's
+// src/scripts/audience.js.
 (function () {
 	const pr = window.phoneRacer;
 	pr.count = function () {};
-	if (location.hostname !== 'sidlakkoju.github.io' || navigator.webdriver || navigator.doNotTrack === '1') return;
+	const params = new URLSearchParams(location.search);
+	let skip = params.get('nogc') === '1';
 	try {
-		if (localStorage.getItem('skipgc') === 't') return;
+		if (skip) localStorage.setItem('skipgc', 't');
+		skip = skip || localStorage.getItem('skipgc') === 't';
 	} catch (_) { /* Storage is blocked, so nobody opted out here. */ }
-	function send(fields) {
+	const automated = navigator.webdriver || /headless|lighthouse|playwright|puppeteer|selenium|phantomjs|electron|bot\b|crawler|spider/i.test(navigator.userAgent);
+	if (location.hostname !== 'sidlakkoju.github.io' || skip || automated || navigator.doNotTrack === '1') return;
+	// GoatCounter takes four hits a second from one visitor, so space them out.
+	const queue = [];
+	let timer = 0;
+	function post() {
+		const fields = queue.shift();
+		timer = queue.length ? setTimeout(post, 300) : 0;
+		if (!fields) return;
 		const query = new URLSearchParams(fields);
 		query.set('rnd', Math.random().toString(36).slice(2, 7));
 		navigator.sendBeacon('https://sidlakkoju.goatcounter.com/count?' + query);
+	}
+	function send(fields) {
+		queue.push(fields);
+		if (!timer) timer = setTimeout(post, 0);
 	}
 	const page = { p: location.pathname, t: document.title, s: screen.width };
 	// Campaign links only: ?signal= and the rest say nothing about where a visit came from.
@@ -563,6 +643,11 @@ window.phoneRacer = {
 		counted.add(event);
 		send({ p: event, t: event, e: '1' });
 	};
+	if (pr.inApp) pr.count('inapp-browser');
+	addEventListener('pagehide', () => {
+		if (!pr.gameReady) pr.count(pr.engineUp ? 'quit-building' : 'quit-downloading');
+		while (queue.length) post();
+	});
 	// Minutes with the game loaded and its page showing.
 	let minutes = 0;
 	setInterval(() => {
@@ -733,6 +818,8 @@ const engine = new Engine(GODOT_CONFIG);
 }());
 
 (function () {
+	const pr = window.phoneRacer;
+	const canvas = document.getElementById('canvas');
 	const loading = document.getElementById('loading');
 	const ready = document.getElementById('ready');
 	const failed = document.getElementById('failed');
@@ -755,7 +842,6 @@ const engine = new Engine(GODOT_CONFIG);
 		document.getElementById('reload').hidden = reload === false;
 		loading.hidden = true;
 		ready.hidden = true;
-		document.getElementById('notilt').hidden = true;
 		document.getElementById('busy').hidden = true;
 		failed.hidden = false;
 	}
@@ -771,69 +857,113 @@ const engine = new Engine(GODOT_CONFIG);
 	// The engine is running, but the game builds its first scene before it draws;
 	// web_page.gd calls onGameReady from its first frame.
 	function started() {
+		pr.engineUp = true;
+		pr.count('engine-loaded');
 		// Overlap the drive audio with track construction and shader compilation.
-		window.phoneRacer.startPacks();
-		if (window.phoneRacer.touch) offerSteering();
+		pr.startPacks();
 		stage.textContent = 'Building the circuit';
 		amount.textContent = '';
 		progress(bar, -1);
-		window.phoneRacer.buildProgress = function (text, fraction) {
+		pr.buildProgress = function (text, fraction) {
 			if (stage.textContent !== text) stage.textContent = text;
 			progress(bar, fraction);
 			const value = fraction < 0 ? '' : Math.round(100 * fraction) + '%';
 			if (amount.textContent !== value) amount.textContent = value;
+			// The page can't answer a tap while the scene goes in.
+			if (fraction < 0) offer(false);
 		};
-		if (window.phoneRacer.gameReady) showGame();
-		else window.phoneRacer.onGameReady = function () { window.phoneRacer.gameReady = true; showGame(); };
+		if (pr.gameReady) showGame();
+		else pr.onGameReady = function () { pr.gameReady = true; showGame(); };
 	}
+
+	// In another app's browser the game goes straight to a race: the loading screen stays
+	// until the cars are on the grid. Elsewhere a tap asks for tilt and opens the menu.
+	let racing = false;
 
 	function showGame() {
 		performance.mark('phone-racer-menu');
-		window.phoneRacer.count('play-online-start');
-		loading.hidden = true;
-		document.body.classList.add('started');
-		if (!window.phoneRacer.touch) {
-			document.getElementById('canvas').focus();
+		pr.count('play-online-start');
+		if (pr.inApp && pr.startRace) {
+			racing = true;
+			offer(false);
+			stage.textContent = 'To the grid';
+			amount.textContent = '';
+			progress(bar, -1);
+			pr.startRace();
 			return;
 		}
-		if (steeringRequested) return;
-		ready.insertBefore(go, ready.querySelector('.label'));
-		go.textContent = 'Tap to drive';
+		showPage();
+		if (!pr.touch) { canvas.focus(); return; }
+		if (asked) return;
 		ready.appendChild(homeHint);
 		ready.hidden = false;
 	}
 
-	const go = document.getElementById('go');
-	let steeringRequested = false;
-	function offerSteering() {
-		loading.classList.add('enabling');
-		go.textContent = 'Enable tilt steering';
-		loading.insertBefore(go, homeHint);
-		go.addEventListener('click', () => {
-			steeringRequested = true;
-			loading.classList.remove('enabling');
-			go.hidden = true;
-			showHint(false);
-			window.phoneRacer.listenForTilt().then((state) => {
-				// Steering is the tilt alone, so say why the car won't turn.
-				const why = state === 'denied'
-					? 'Motion access was turned down, and steering comes from tilting the phone. Reload the page and allow it to steer.'
-					: 'This device isn\'t reporting its tilt, and steering comes from tilting it. Try a phone, or play on a computer with the keyboard.';
-				setTimeout(() => {
-					if (window.phoneRacer.tilt.ok) return;
-					document.getElementById('notilt-why').textContent = why;
-					const box = document.getElementById('notilt');
-					box.hidden = false;
-					document.getElementById('notilt-go').addEventListener('click', () => { box.hidden = true; }, { once: true });
-				}, state === 'denied' ? 0 : 1500);
-			});
-			const root = document.documentElement;
-			if (root.requestFullscreen) {
-				root.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
-			}
-			ready.hidden = true;
-		}, { once: true });
+	function showPage() {
+		loading.hidden = true;
+		document.body.classList.add('started');
 	}
+
+	// The game began a mode (web_page.gd). A race the page started itself counts from the
+	// first touch, so that race-start means somebody is driving.
+	pr.modeStarted = function (mode) {
+		const count = () => {
+			pr.count(mode + '-start');
+			if (!pr.touch) return;
+			if (pr.sideways) pr.count('sideways-play');
+			pr.count(pr.tilt.ok ? 'steer-tilt' : 'steer-thumbs');
+		};
+		if (!racing) { count(); return; }
+		racing = false;
+		showPage();
+		performance.mark('phone-racer-race');
+		canvas.addEventListener('touchstart', count, { once: true, passive: true });
+	};
+
+	// Tilt is how a phone steers, and asking early saves the tap at the end. In another app's
+	// browser it is an extra, offered only where iOS has to be asked. Without an answer, or
+	// with no, the thumbs steer.
+	const tiltButton = document.getElementById('tilt');
+	let asked = false;
+	function offer(on) {
+		tiltButton.hidden = !on;
+		loading.classList.toggle('offering', on || pr.inApp);
+	}
+	function askTilt() {
+		asked = true;
+		return pr.listenForTilt().then((state) => {
+			pr.count('tilt-' + state);
+			return state;
+		});
+	}
+	tiltButton.addEventListener('click', () => {
+		tiltButton.disabled = true;
+		tiltButton.textContent = 'Asking your phone';
+		if (!pr.inApp) fillScreen();
+		const thumbs = setTimeout(() => { tiltButton.textContent = 'Steering with your thumbs'; }, 1500);
+		askTilt().then((state) => {
+			clearTimeout(thumbs);
+			tiltButton.textContent = state === 'granted' ? 'Tilt steering on' : 'Steering with your thumbs';
+		});
+	}, { once: true });
+	pr.onTilt = function () {
+		document.getElementById('steer-hint').textContent = 'Tilt your phone like a wheel';
+		if (pr.inApp && !asked) offer(false);
+	};
+	if (pr.inApp) tiltButton.textContent = 'Steer by tilting instead';
+	offer(pr.touch && (!pr.inApp || (typeof DeviceOrientationEvent === 'function' && typeof DeviceOrientationEvent.requestPermission === 'function')));
+	if (pr.tilt.ok) pr.onTilt();
+
+	function fillScreen() {
+		const root = document.documentElement;
+		if (!root.requestFullscreen) return;
+		root.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+	}
+	document.getElementById('go').addEventListener('click', () => {
+		askTilt();
+		fillScreen();
+		ready.hidden = true;
+	}, { once: true });
 
 	// The busy card (web_page.gd busy()): over the game's own card when it gives its
 	// place (x, y, w, h and the interface's size vw, vh in its units), else low centre.
@@ -841,12 +971,14 @@ const engine = new Engine(GODOT_CONFIG);
 	const busyBar = busy.querySelector('.bar');
 	const busyStage = document.getElementById('busy-stage');
 	window.phoneRacer.busyStage = function (text, fraction) {
+		if (racing) { pr.buildProgress(text || 'To the grid', fraction); return; }
 		const label = fraction < 0 ? text : text + '  ' + Math.round(100 * fraction) + '%';
 		if (busyStage.textContent !== label) busyStage.textContent = label;
 		progress(busyBar, fraction);
 	};
 	window.phoneRacer.busy = function (card) {
 		window.phoneRacer.busyStage(card.stage || '', -1);
+		if (racing) return;
 		document.getElementById('busy-title').textContent = card.title || '';
 		const u = card.vh > 0 ? innerHeight / card.vh : innerHeight / 900;
 		busy.style.setProperty('--u', u + 'px');
@@ -862,7 +994,6 @@ const engine = new Engine(GODOT_CONFIG);
 
 	// The engine can't get its graphics back, and its own handler only alerts; this
 	// one runs first (capture), stops that, quiets the sound and offers a reload.
-	const canvas = document.getElementById('canvas');
 	let lost = false;
 	window.addEventListener('webglcontextlost', (e) => {
 		if (e.target !== canvas) return;
@@ -895,7 +1026,15 @@ const engine = new Engine(GODOT_CONFIG);
 		const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 		let closed = false;
 		try { closed = localStorage.getItem('phoneRacer.homeHint') === 'closed'; } catch (e) { /* storage blocked */ }
-		showHint(!!(window.phoneRacer.touch && apple && !standalone && !closed && !root.requestFullscreen && !root.webkitRequestFullscreen));
+		showHint(!!(pr.touch && !pr.inApp && apple && !standalone && !closed && !root.requestFullscreen && !root.webkitRequestFullscreen));
+		// Never in the way: the game works here, only smaller and with less memory.
+		const inApp = document.getElementById('inapp');
+		inApp.hidden = !pr.inApp;
+		const hint = document.getElementById('inapp-text');
+		hint.innerHTML = apple
+			? 'Plays best in Safari: tap <b>&bull;&bull;&bull;</b> then <b>Open in external browser</b>'
+			: 'Plays best in your browser: tap <b>&#8942;</b> then <b>Open in browser</b>';
+		document.getElementById('inapp-close').addEventListener('click', () => { inApp.hidden = true; });
 		document.getElementById('homehint-close').addEventListener('click', () => {
 			showHint(false);
 			try { localStorage.setItem('phoneRacer.homeHint', 'closed'); } catch (e) { /* only for this visit then */ }
@@ -950,6 +1089,23 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	}
 	const pack = texturePack();
+	// The worker hands over a boot file only when it is whole. Its messages move the bar
+	// meanwhile, by the core pack, which is most of the download and the last to arrive.
+	const corePack = pack || { file: GODOT_CONFIG.mainPack, size: GODOT_CONFIG.fileSizes[GODOT_CONFIG.mainPack] };
+	let share = 0;
+	function downloaded(part) {
+		share = Math.max(share, Math.min(part, 1));
+		if (pr.engineUp) return;
+		progress(bar, share);
+		amount.textContent = Math.round(100 * share) + '%';
+		if (share >= 1) stage.textContent = 'Starting';
+	}
+	if (navigator.serviceWorker) {
+		navigator.serviceWorker.addEventListener('message', ({ data }) => {
+			if (data && data.type === 'boot-progress' && data.url.endsWith('/' + corePack.file)) downloaded(data.got / corePack.size);
+		});
+		if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
+	}
 	window.phoneRacer.setupPacks(pack ? 'mobile' : 'desktop');
 	// Emscripten requests the engine side module and the simulation in
 	// sequence after the loader finishes. Let both transfers start with it.
@@ -964,13 +1120,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		return engine.startGame({
 			...(pack ? { mainPack: pack.file, fileSizes: Object.assign({}, GODOT_CONFIG.fileSizes, { [pack.file]: pack.size }) } : {}),
-			onProgress: function (current, total) {
-				if (current > 0 && total > 0) {
-					progress(bar, current / total);
-					amount.textContent = Math.round(current / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
-					if (current >= total) stage.textContent = 'Starting';
-				}
-			},
+			onProgress: function (current, total) { if (total > 0) downloaded(current / total); },
 		});
 	}).then(started, (err) => fail(err));
 }());

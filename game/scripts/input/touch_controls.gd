@@ -14,6 +14,10 @@ const ZOOM_MIN := 0.125
 const ZOOM_MAX := 8.0
 const DRAG_START := 8.0
 const PINCH_START := 0.06
+## Without a tilt sensor, a pedal thumb steers: this far sideways, in points, is full lock.
+const THUMB_TRAVEL := 110.0
+## The phone's roll when it is held the way a sideways page is drawn (WebPage.sideways).
+const SIDEWAYS_ROLL := -PI * 0.5
 const PEDAL_SPLIT := 0.42
 const PEDAL_REST := 0.10
 const PEDAL_FULL := 0.68
@@ -65,6 +69,9 @@ var inspect := false
 
 var _raw := 0.0
 var _center := NAN
+## Steering comes from the thumbs: a browser without tilt, or that wasn't allowed it.
+var thumbs := false
+var _turned := false
 var _touches := {}
 var _pulses := {}
 var _clock := 0.0
@@ -146,7 +153,20 @@ func end_look_around() -> void:
 
 
 func recenter() -> void:
+	if WebPage.sideways() and not _turned:
+		return
 	_center = _raw
+
+
+## Steering angle from how far the pedal thumbs have slid sideways since they landed.
+func thumb_steer() -> float:
+	var slide := 0.0
+	for t: Dictionary in _touches.values():
+		if t["owner"] in ["throttle", "brake"]:
+			var x: float = (t["pos"] as Vector2).x - (t["start"] as Vector2).x
+			if absf(x) > absf(slide):
+				slide = x
+	return clampf(slide / (THUMB_TRAVEL * float(_l.get("u", 1.0))), -1.0, 1.0) * MAX_CAMERA_ROLL
 
 
 func rewind_offered() -> bool:
@@ -218,6 +238,10 @@ func _inset_hud(on: bool) -> void:
 
 func _read_tilt(delta: float) -> float:
 	var g := WebPage.gravity() if WebPage.active() else Input.get_gravity()
+	thumbs = WebPage.active() and g.length_squared() < 0.01
+	if thumbs:
+		steer = thumb_steer()
+		return 0.0
 	if g.length_squared() < 0.01:
 		return 0.0
 	# Integrate angular velocity around world up, independent of landscape grip.
@@ -229,6 +253,14 @@ func _read_tilt(delta: float) -> float:
 	_raw = atan2(g.x, -g.y)
 	if is_nan(_center):
 		_center = roundf(_raw / (PI * 0.5)) * PI * 0.5
+	if WebPage.sideways() and not _turned:
+		# The player turns the phone only once they see the game sideways. Until then, go
+		# straight. If the browser rotates after all, the centre is found again above.
+		_turned = absf(wrapf(_raw - SIDEWAYS_ROLL, -PI, PI)) < PI * 0.25
+		_center = SIDEWAYS_ROLL if _turned else NAN
+		if not _turned:
+			steer = 0.0
+			return 0.0
 	steer = wrapf(_raw - _center, -PI, PI)
 	# Use the calibrated angle before steering sensitivity or deadzone. Gravity
 	# barely projects onto a screen held flat, so fade out the noisy angle.
@@ -1169,7 +1201,7 @@ func _draw_coach() -> void:
 			if button.intersects(Rect2(c - Vector2(65, 22) * u, Vector2(130, 46) * u)):
 				c.y = button.position.y - 38 * u
 		_shadow_text(c, "BRAKE" if side == 0 else "THROTTLE", Graphite.display(), _px(20), Color.WHITE)
-		_shadow_text(c + Vector2(0, 19.0 * u), "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
+		_shadow_text(c + Vector2(0, 19.0 * u), "SLIDE SIDEWAYS TO STEER" if thumbs else "TOUCH HIGHER FOR MORE", Graphite.caps(), _px(9), Color.WHITE)
 	var mid := _r("center").get_center().x
 	_shadow_text(Vector2(mid, size.y * 0.52), "MIDDLE", Graphite.caps(), _px(9), Color(1, 1, 1, 0.9))
 	_shadow_text(Vector2(mid, size.y * 0.52 + 15.0 * u), "TAP · VIEW", Graphite.caps(), _px(9), Color(1, 1, 1, 0.75))

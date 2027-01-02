@@ -16,6 +16,16 @@ the `Web` workflow on `main` to publish it immediately.
 - **Phones and tablets** get the touch version: tilt to steer, press the left or
   right side for brake and throttle, as in the iPhone game. `?touch=1` or `?touch=0`
   forces either version.
+- **Browsers inside other apps** (Instagram, TikTok, YouTube, Facebook; `phoneRacer.inApp`)
+  start a race by themselves, with a small hint about opening a real browser. Their page may
+  never rotate or never ask for motion access, so nothing waits for either.
+- **An upright phone** gets the game drawn sideways (`body.sideways` in `shell.html`): CSS
+  turns the canvas, and the page reports swapped sizes and turned touches to the engine. If
+  the browser rotates, the page is wide and this stands aside.
+- **Without tilt** (refused, or never answered) a pedal thumb steers by sliding sideways
+  (`TouchControls.thumb_steer`).
+- **A first visit** starts with Race and the easiest AI selected
+  (`RaceDirector.first_visit`), not the owner's saved choices in `game/tuning/race.tres`.
 
 ## Build and run locally
 
@@ -307,6 +317,14 @@ npx playwright install webkit
 node test_touch_start.mjs http://localhost:8060
 ```
 
+`test_inapp.mjs` opens the game as Instagram's iPhone browser does, upright and with a motion
+prompt nobody answers, and checks that it reaches a race and drives without a tap on
+anything. CI runs it in software.
+
+```bash
+node tools/web/test_inapp.mjs http://localhost:8060
+```
+
 `test_texture_units.mjs` drives by day, at night and in Rain with WebGL limited to what
 Apple devices allow (16 textures per shader, 32 in all). Linux and Windows browsers
 allow 32 per shader, so a shader over the limit, or Godot's own textures sharing a
@@ -337,7 +355,13 @@ which sets no cookies. It also sends these events, each at most once per page lo
 |---|---|
 | `play-online-start` | The game has loaded and shows the garage |
 | `play-online-failed` | The page shows its error card |
-| `race-start`, `hotlap-start`, `free-start`, `topspeed-start` | The player starts that mode |
+| `engine-loaded` | The download finished and the engine runs |
+| `quit-downloading`, `quit-building` | The player left before the garage showed, in that part of loading |
+| `inapp-browser` | The page opened in another app's browser |
+| `tilt-granted`, `-denied`, `-silent`, `-timeout` | How asking for tilt went: allowed and working, refused, no readings, no answer in 8 s |
+| `race-start`, `hotlap-start`, `free-start`, `topspeed-start` | The player starts that mode. A race the page started itself counts from the first touch |
+| `steer-tilt`, `steer-thumbs` | How a phone steered when that happened |
+| `sideways-play` | The game was drawn sideways on an upright phone then |
 | `race-finish` | Player 1 finishes a race |
 | `pair-phone` | A phone's first input arrives |
 | `played-5min`, `played-15min`, `played-30min` | Minutes with the game loaded and its page showing |
@@ -347,7 +371,9 @@ are players, not races. Add an event with `WebPage.count("name")`.
 
 Nothing is sent by the native apps, whose App Store privacy label is "Data Not Collected",
 or by local builds, CI, automated browsers and visitors who send Do Not Track. To leave out
-your own visits, open <https://sidlakkoju.github.io/#toggle-goatcounter> once per browser.
+your own visits, open the game once with `?nogc=1`, or
+<https://sidlakkoju.github.io/#toggle-goatcounter>, in each browser. Test with a local build:
+never open the published page in a browser that counts.
 
 The rest of the site's events and how to query them are in the
 [site's analytics guide](https://github.com/sidlakkoju/sidlakkoju.github.io/blob/main/site/ANALYTICS.md).

@@ -263,6 +263,7 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           node tools/web/test_boot.mjs http://127.0.0.1:8060/roadster-racing/play
+          node tools/web/test_inapp.mjs http://127.0.0.1:8060/roadster-racing/play software
 
       - uses: actions/upload-pages-artifact@v3
         with:

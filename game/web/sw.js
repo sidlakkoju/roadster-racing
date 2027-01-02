@@ -148,9 +148,22 @@ async function patchPack(cache, url) {
 	return { data, parts: text };
 }
 
+// The page sees a boot file only once it is whole, so tell it how far the download is.
+function counted(stream, report) {
+	if (!stream || !report || typeof TransformStream !== 'function') return stream;
+	let got = 0, told = 0;
+	return stream.pipeThrough(new TransformStream({
+		transform(chunk, controller) {
+			got += chunk.byteLength;
+			if (got - told >= 262144) report(told = got);
+			controller.enqueue(chunk);
+		},
+	}));
+}
+
 // The file's bytes as { respond, parts }: a function making a Response of them, and
 // the pack's part list if it was fetched on the way.
-async function bootFile(cache, request) {
+async function bootFile(cache, request, report) {
 	const wasm = request.url.endsWith('.wasm');
 	const valid = async (blob) => (await blob.slice(0, 4).text()) === (wasm ? '\0asm' : 'GDPC');
 	let data, parts;
@@ -179,7 +192,7 @@ async function bootFile(cache, request) {
 			if (packed.status === 200) {
 				// Stream to a Blob so gzip verifies its trailer before the engine or
 				// cache sees any bytes. A broken stream can then retry the original.
-				const stream = packed.body.pipeThrough(new DecompressionStream('gzip'));
+				const stream = counted(packed.body.pipeThrough(new DecompressionStream('gzip')), report);
 				const blob = await new Response(stream).blob();
 				if (await valid(blob)) data = blob;
 			}
@@ -188,7 +201,7 @@ async function bootFile(cache, request) {
 	if (!data) {
 		const raw = await fetch(request);
 		if (raw.status !== 200) return { respond: () => raw.clone() };
-		data = await raw.blob();
+		data = await new Response(counted(raw.body, report)).blob();
 		if (!await valid(data)) throw new Error('Invalid boot file: ' + request.url);
 	}
 	// Independent Blob readers for preload, engine and cache, without teeing a
@@ -205,7 +218,9 @@ async function cacheFirst(event) {
 	if (BOOT.test(new URL(url).pathname)) {
 		// A preload and the Emscripten request can race the same cache miss.
 		if (!loading.has(url)) {
-			const download = bootFile(cache, event.request);
+			const page = event.clientId && self.clients ? self.clients.get(event.clientId).catch(() => null) : null;
+			const report = page && ((got) => { page.then((client) => client && client.postMessage({ type: 'boot-progress', url, got })); });
+			const download = bootFile(cache, event.request, report);
 			loading.set(url, download);
 			event.waitUntil(download.then(async ({ respond, parts }) => {
 				const response = respond();
