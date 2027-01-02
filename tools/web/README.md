@@ -367,6 +367,8 @@ which sets no cookies. It also sends these events, each at most once per page lo
 | `race-start`, `hotlap-start`, `free-start`, `topspeed-start` | The player starts that mode. A race the page started itself counts from the first touch |
 | `steer-tilt`, `steer-thumbs` | How a phone steered when that happened |
 | `sideways-play` | The game was drawn sideways on an upright phone then |
+| `driving-15s` | A key or touch at least 15 s after the first mode began: still driving |
+| `exp-<name>-<a or b>` and the same with `-race`, `-drove` | A visitor in that experiment, who started a race, who was still driving at 15 s |
 | `race-finish` | Player 1 finishes a race |
 | `pair-phone` | A phone's first input arrives |
 | `played-5min`, `played-15min`, `played-30min` | Minutes with the game loaded and its page showing |
@@ -379,6 +381,20 @@ or by local builds, CI, automated browsers and visitors who send Do Not Track. T
 your own visits, open the game once with `?nogc=1`, or
 <https://sidlakkoju.github.io/#toggle-goatcounter>, in each browser. Test with a local build:
 never open the published page in a browser that counts.
+
+### Experiments
+
+On a first visit outside other apps, half the visitors get the menu (`a`) and half go straight
+to a quick race (`b`). `?exp=start-b` shows that one without counting. `tools/experiments.py`
+prints how each variant does. To end an experiment, keep the winner and delete the other branch
+of `pr.quickStart` in `shell.html`. The site's guide says how to read the results.
+
+`test_experiment.mjs` checks who is put in it and what is counted, with GoatCounter
+intercepted. It races, so it needs a GPU and CI doesn't run it.
+
+```bash
+node tools/web/test_experiment.mjs build/web
+```
 
 The rest of the site's events and how to query them are in the
 [site's analytics guide](https://github.com/sidlakkoju/sidlakkoju.github.io/blob/main/site/ANALYTICS.md).
